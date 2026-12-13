@@ -1,11 +1,12 @@
 # Spark standalone cluster: 1 master + 2 workers on a single host.
 # Ports are bound to 127.0.0.1 only: standalone Spark has no auth, anyone on the LAN could submit jobs.
-# Start: docker compose up -d   |   UI: http://localhost:8090
+# Start: docker compose up -d --build   |   UI: http://localhost:8090
 # The driver (client mode) runs inside the master container:
 #   docker compose exec spark-master spark-submit jobs/<job>.py   (master URL comes from conf/spark-defaults.conf)
 
 x-spark: &spark
-  image: apache/spark:3.5.10-java17-python3
+  image: pdi-spark:3.5.10   # built from ./Dockerfile (apache/spark + numpy, pandas, matplotlib)
+  build: .
   working_dir: /app
   volumes:
     - ./:/app            # shared storage: the same /app path in every container
