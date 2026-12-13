@@ -1,0 +1,31 @@
+feature_set,samples,families,some_families
+comctl32.dll!InitCommonControls kernel32.dll!lstrcpy,36438,132,"['0y0auaszpblb', '0y1a48lx2yib', 'agen', 'agentb', 'autoruns']"
+mscoree.dll!_CorExeMain,24073,508,"['adcrypterlib', 'addmepoint', 'adkor', 'advancedpccare', 'advpassman']"
+kernel32.dll!LoadLibraryA,11984,128,"['1clickdownload', 'adspy', 'advload', 'agen', 'agobot']"
+msvbvm60.dll!_CIcos,2110,20,"['banbra', 'bifrose', 'brontok', 'comproc', 'cosmu']"
+kernel32.dll!ExitProcess kernel32.dll!SetErrorMode kernel32.dll!Sleep,1760,2,"['sality', 'zbot']"
+kernel32.dll!ExitProcess user32.dll!MessageBoxW,981,1,['sality']
+msvbvm60.dll!EVENT_SINK_GetIDsOfNames,509,15,"['ainslot', 'bancos', 'cambot', 'diztakun', 'gamarue']"
+msvbvm60.dll!MethCallEngine,467,15,"['brontok', 'dapato', 'fsysna', 'gibe', 'high']"
+kernel32.dll!Sleep,434,11,"['chir', 'high', 'lockpos', 'lolbot', 'memery']"
+mscoree.dll!_CorDllMain,434,34,"['agen', 'agenttesla', 'artel', 'azden', 'azorult']"
+user32.dll!MessageBoxA,399,4,"['ceeinject', 'pandex', 'skeeyah', 'zbot']"
+kernel32.dll!CreateDirectoryA,360,8,"['high', 'jaik', 'jaiko', 'phpw', 'sdbot']"
+kernel32.dll!LoadLibraryA msvbvm60.dll!ordinal581,355,34,"['bluteal', 'bmkfxasqf6ki', 'cloxer', 'cosmu', 'gamehack']"
+kernel32.dll!LocalFree shell32.dll!SHGetSpecialFolderPathW user32.dll!GetDesktopWindow,355,2,"['ramnit', 'zbot']"
+kernel32.dll!GetProcAddress,298,49,"['agobot', 'alman', 'banz', 'beebone', 'bifrose']"
+kernel32.dll!lstrcpy,263,55,"['agen', 'azorult', 'beebone', 'bluteal', 'coins']"
+kernel32.dll!GetProcAddress kernel32.dll!LoadLibraryA,248,55,"['agobot', 'ayolog', 'bagle', 'banbra', 'brontok']"
+kernel32.dll!CloseHandle msvcrt.dll!__getmainargs msvcrt.dll!_write,184,1,['loadmoney']
+kernel32.dll!LoadLibraryA shell32.dll!DragFinish user32.dll!WinHelpW,178,5,"['parite', 'ramnit', 'sality', 'wapomi', 'zbot']"
+kernel32.dll!LoadLibraryA msvbvm60.dll!ordinal547,165,5,"['behav', 'brontok', 'crypmod', 'ludbaruma', 'regrun']"
+kernel32.dll!GetProcAddress kernel32.dll!LoadLibraryA kernel32.dll!VirtualAlloc,164,3,"['amonetize', 'razy', 'tinyloader']"
+advapi32.dll!StartServiceA kernel32.dll!GetCurrentProcessId user32.dll!GetWindowRect,149,1,['laqma']
+kernel32.dll!LoadLibraryA msvbvm60.dll!ordinal580,141,21,"['brontok', 'chupik', 'citeary', 'cosmu', 'cryfile']"
+advapi32.dll!RegOpenKeyA kernel32.dll!LoadLibraryA user32.dll!wsprintfA,111,4,"['clipbanker', 'ramnit', 'sality', 'zapchast']"
+msvbvm60.dll!ordinal697,108,8,"['darkkomet', 'eyestye', 'high', 'johnnie', 'naprat']"
+kernel32.dll!GetModuleHandleA kernel32.dll!GetProcAddress ole32.dll!CoInitialize,96,1,['cosmu']
+kernel32.dll!RtlUnwind ole32.dll!CoInitializeEx user32.dll!GetSystemMetrics,95,2,"['upatre', 'zbot']"
+kernel32.dll!LoadLibraryA msvbvm60.dll!ordinal100,83,16,"['bmgfrznl2gfaa', 'dorifel', 'dorkbot', 'moderate', 'ngrbot']"
+kernel32.dll!RtlUnwind,83,2,"['upatre', 'zbot']"
+kernel32.dll!LoadLibraryA msvbvm60.dll!ordinal619,75,12,"['darkkomet', 'eyestye', 'koobface', 'naprat', 'oficla']"
