@@ -46,3 +46,10 @@ if [[ ! -f data/ember_malware.parquet/_SUCCESS ]]; then
   docker compose exec -T spark-master spark-submit jobs/01_prepare_ember.py
 fi
 echo ">> data/ember_malware.parquet ready ($(du -sh data/ember_malware.parquet | cut -f1))"
+
+# 4) Feature preparation: import sets -> sparse binary vectors (baseline, no frequent-feature filter)
+if [[ ! -f data/vectors_maxdf1.parquet/_SUCCESS ]]; then
+  echo ">> vectorizing import sets on the cluster"
+  docker compose exec -T spark-master spark-submit jobs/03_vectorize.py
+fi
+echo ">> data/vectors_maxdf1.parquet ready ($(du -sh data/vectors_maxdf1.parquet | cut -f1))"
