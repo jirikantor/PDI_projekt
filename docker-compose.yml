@@ -1,0 +1,56 @@
+# Spark standalone cluster: 1 master + 2 workers on a single host.
+# Ports are bound to 127.0.0.1 only: standalone Spark has no auth, anyone on the LAN could submit jobs.
+# Start: docker compose up -d   |   UI: http://localhost:8090
+# The driver (client mode) runs inside the master container:
+#   docker compose exec spark-master spark-submit jobs/<job>.py   (master URL comes from conf/spark-defaults.conf)
+
+x-spark: &spark
+  image: apache/spark:3.5.10-java17-python3
+  working_dir: /app
+  volumes:
+    - ./:/app            # shared storage: the same /app path in every container
+  environment: &spark-env
+    SPARK_PUBLIC_DNS: localhost   # Spark UI links point to localhost (ports are published)
+    PATH: /opt/spark/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+services:
+  spark-master:
+    <<: *spark
+    hostname: spark-master
+    command: spark-class org.apache.spark.deploy.master.Master --host spark-master
+    volumes:
+      - ./:/app
+      - ./conf/spark-defaults.conf:/opt/spark/conf/spark-defaults.conf:ro
+    ports:
+      - "127.0.0.1:8090:8080"   # master UI (host port 8080 is taken by another process)
+      - "127.0.0.1:7077:7077"   # cluster port
+      - "127.0.0.1:4040:4040"   # application UI (the driver runs here)
+    mem_limit: 3g     # master daemon + driver
+
+  spark-worker-1:
+    <<: *spark
+    hostname: spark-worker-1
+    command: spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077
+    depends_on: [spark-master]
+    environment:
+      <<: *spark-env
+      SPARK_WORKER_CORES: 2       # cores the worker offers to executors
+      SPARK_WORKER_MEMORY: 3g     # memory the worker offers to executors
+      SPARK_WORKER_WEBUI_PORT: 8081
+    ports: ["127.0.0.1:8081:8081"]
+    cpus: 2           # hard container limit = what the worker offers (otherwise scaling results mean nothing)
+    mem_limit: 4g     # 3g executor + worker daemon + Python processes
+
+  spark-worker-2:
+    <<: *spark
+    hostname: spark-worker-2
+    command: spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077
+    depends_on: [spark-master]
+    environment:
+      <<: *spark-env
+      SPARK_WORKER_CORES: 2
+      SPARK_WORKER_MEMORY: 3g
+      SPARK_WORKER_WEBUI_PORT: 8082
+    ports: ["127.0.0.1:8082:8082"]
+    cpus: 2
+    mem_limit: 4g
