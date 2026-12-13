@@ -2,24 +2,12 @@
 
 docker compose exec spark-master python3 plots/eda.py
 """
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from style import BLUE, INK2, note, plt
+
 D = "results/eda"
-BLUE, INK, INK2, GRID = "#257de0", "#191919", "#666666", "#e5e5e5"
-plt.rcParams.update({
-    "figure.dpi": 150, "savefig.bbox": "tight", "font.size": 9,
-    "axes.edgecolor": INK2, "axes.labelcolor": INK, "xtick.color": INK2, "ytick.color": INK2,
-    "axes.spines.top": False, "axes.spines.right": False,
-    "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.6, "axes.axisbelow": True,
-})
-
-
-def note(ax, text):
-    ax.text(0.98, 0.95, text, transform=ax.transAxes, ha="right", va="top", color=INK2)
 
 
 # 1) Rank-frequency of features (Zipf-like long tail)

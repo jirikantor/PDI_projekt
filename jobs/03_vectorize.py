@@ -49,6 +49,7 @@ s = vec.agg(F.count("*").alias("rows"), F.sum((F.col("nnz") == 0).cast("int")).a
 print(f"VECTORIZE {tag}: vocabulary {vocab}  samples {s.rows}  empty (dropped) {s.empty}  "
       f"kept {s.rows - s.empty}  non-zeros {s.nnz}  {time.time() - t0:.1f}s")
 
+# check that the Jaccard similarity of the original sets is preserved in the sparse vectors (only for max_df=1, otherwise some features are dropped)
 if args.max_df == 1:
     # Without a filter every feature is in the vocabulary: vectors must encode the sets exactly
     assert s.empty == 0 and s.changed == 0
