@@ -1,7 +1,7 @@
 """EMBER 2018 JSONL -> Parquet with malicious samples that have an AVClass family.
 
 Output columns: sha256, appeared, avclass, imports (map dll -> [functions], raw), histogram,
-n_imports, sample_rank. Subsets for experiments are `sample_rank < N` (nested: 10k in 50k in 100k);
+features (sorted distinct "dll!function", dll lowercased), n_imports (= size of features), sample_rank. Subsets for experiments are `sample_rank < N` (nested: 10k in 50k in 100k);
 samples without imports get sample_rank = null because MinHashLSH cannot handle empty vectors.
 
 docker compose exec spark-master spark-submit jobs/01_prepare_ember.py
@@ -35,8 +35,14 @@ stats = raw.agg(
 
 df = (raw.where((F.col("label") == 1) & has_family)
       .drop("label")
-      .withColumn("n_imports", F.coalesce(
-          F.aggregate(F.map_values("imports"), F.lit(0), lambda acc, fs: acc + F.size(fs)), F.lit(0))))
+      # DLL names are case-insensitive on Windows, function names are not -> lowercase only the DLL.
+      # Ordinal imports ("ordinal161") are kept, empty function names dropped.
+      .withColumn("features", F.coalesce(F.array_sort(F.array_distinct(F.flatten(F.transform(
+          F.map_entries("imports"),
+          lambda e: F.transform(F.filter(e["value"], lambda f: f != ""),
+                                lambda f: F.concat(F.lower(e["key"]), F.lit("!"), f)))))),
+          F.array().cast("array<string>")))
+      .withColumn("n_imports", F.size("features")))
 
 # Deterministic, nested subsets: rank by a hash of sha256 (computed on the small id column only)
 ranks = (df.where("n_imports > 0").select("sha256")
@@ -51,6 +57,8 @@ o = out.agg(
     F.sum((F.col("n_imports") == 0).cast("int")).alias("no_imports"),
     F.max("sample_rank").alias("max_rank"),
     F.countDistinct("avclass").alias("families"),
+    F.sum(F.exists("features", lambda x: F.substring_index(x, "!", 1)
+                   != F.lower(F.substring_index(x, "!", 1))).cast("int")).alias("not_lowercased"),
 ).first()
 
 print(f"JSONL rows={stats.rows} malicious={stats.malicious} "
@@ -59,4 +67,5 @@ print(f"PARQUET rows={o.rows} distinct_sha256={o.distinct_sha256} no_imports={o.
       f"usable={o.max_rank + 1} families={o.families}")
 assert o.rows == stats.malicious_with_family == o.distinct_sha256
 assert o.max_rank + 1 == o.rows - o.no_imports
+assert o.not_lowercased == 0
 spark.stop()
