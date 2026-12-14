@@ -1,0 +1,17 @@
+assignment,family,samples,clusters,singletons,top_share,top_cluster_size,top_cluster_family_share,top_cluster_families,top_other_family,top_other_share
+lsh_maxdf0.1_n400000_k5_dedup_t0.7_cc,xtrat,35954,58,37,0.9709,36701,0.9511,151,swisyn,0.0141
+lsh_maxdf0.1_n400000_k5_dedup_t0.7_cc,zbot,23684,586,1620,0.2076,4991,0.985,23,siscos,0.0032
+lsh_maxdf0.1_n400000_k5_dedup_t0.7_cc,ramnit,20378,2154,3336,0.1289,2629,0.9989,2,sality,0.0011
+lsh_maxdf0.1_n400000_k5_dedup_t0.7_cc,sality,18157,1660,5043,0.068,1235,1.0,1,,0.0
+lsh_maxdf0.1_n400000_k5_dedup_t0.7_cc,installmonster,16668,15,35,0.3948,6581,1.0,1,,0.0
+lsh_maxdf0.1_n400000_k5_dedup_t0.7_cc,zusy,14107,263,236,0.8051,12244,0.9276,13,spigot,0.0604
+lsh_maxdf0.1_n400000_k5_dedup_t0.7_cc,emotet,12538,1052,233,0.0379,479,0.9916,3,nymaim,0.0042
+lsh_maxdf0.1_n400000_k5_dedup_t0.7_cc,vtflooder,12150,9,9328,0.1187,1442,1.0,1,,0.0
+lsh_maxdf0.1_n400000_k5_dedup_t0.3_cc,xtrat,35954,13,8,0.9922,284835,0.1252,2337,zbot,0.0714
+lsh_maxdf0.1_n400000_k5_dedup_t0.3_cc,zbot,23684,268,1057,0.8591,284835,0.0714,2337,xtrat,0.1252
+lsh_maxdf0.1_n400000_k5_dedup_t0.3_cc,ramnit,20378,686,1215,0.7399,284835,0.0529,2337,xtrat,0.1252
+lsh_maxdf0.1_n400000_k5_dedup_t0.3_cc,sality,18157,370,3366,0.6501,284835,0.0414,2337,xtrat,0.1252
+lsh_maxdf0.1_n400000_k5_dedup_t0.3_cc,installmonster,16668,1,22,0.9987,284835,0.0584,2337,xtrat,0.1252
+lsh_maxdf0.1_n400000_k5_dedup_t0.3_cc,zusy,14107,38,173,0.9775,284835,0.0484,2337,xtrat,0.1252
+lsh_maxdf0.1_n400000_k5_dedup_t0.3_cc,emotet,12538,657,101,0.0838,1053,0.9981,3,high,0.0009
+lsh_maxdf0.1_n400000_k5_dedup_t0.3_cc,vtflooder,12150,5,9327,0.2094,2585,0.9841,3,badur,0.0124
