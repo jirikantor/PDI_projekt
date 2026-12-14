@@ -1,0 +1,6 @@
+max_df,dedup,aqe,variant,runs,samples,lsh_input,seconds_mean,seconds_std,prep_seconds_mean,shuffle_mib_mean,edges_mean,heavy_stage_tasks,task_median_s,task_max_s,max_over_median
+1.0,False,True,no treatment,3,15000.0,15000.0,330.577,15.067,5.937,5685.366,5214662.333,4.667,156.444,302.728,1.97
+1.0,False,False,"no treatment, AQE off",3,15000.0,15000.0,316.56,10.421,5.443,6725.659,5214662.333,200.0,0.145,227.108,1575.382
+0.1,False,True,filter >10% features,3,14186.0,14186.0,90.483,5.296,6.017,1737.877,2370491.333,4.333,68.549,78.247,1.145
+1.0,True,True,merge identical sets,3,15000.0,4610.0,29.79,0.148,15.497,433.122,653970.0,24.0,3.556,5.138,1.446
+0.1,True,True,merge + filter,3,14186.0,4432.0,7.017,0.254,14.74,60.575,74907.333,24.0,0.641,1.436,2.246
