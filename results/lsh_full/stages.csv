@@ -1,0 +1,5 @@
+stage,name,tasks,shuffle_read,shuffle_write,task_min_ms,task_median_ms,task_max_ms,n,tables,seed,max_df,dedup,aqe
+23,parquet at NativeMethodAccessorImpl.java:0,24,0,112984206,208.0,400.0,1574.0,400000,5,1,0.1,True,True
+24,parquet at NativeMethodAccessorImpl.java:0,24,0,112984206,179.0,287.0,468.0,400000,5,1,0.1,True,True
+29,parquet at NativeMethodAccessorImpl.java:0,5,225968412,15959332897,39543.0,528556.0,842253.0,400000,5,1,0.1,True,True
+35,parquet at NativeMethodAccessorImpl.java:0,200,15959332897,0,1306.0,1432.0,2984.0,400000,5,1,0.1,True,True

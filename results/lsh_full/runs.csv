@@ -1,0 +1,2 @@
+n,samples,tables,seed,max_df,dedup,lsh_input,min_sim,edges,seconds,prep_seconds,shuffle_read,shuffle_write,executors,cores,slowest_stage_task_max_ms,slowest_stage_task_median_ms,aqe
+400000,357340,5,1,0.1,True,47633,0.3,17248684,922.86,33.0,16185301309,16185301309,2,4,842253,528556,True
