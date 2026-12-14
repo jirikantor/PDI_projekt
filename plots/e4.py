@@ -1,11 +1,12 @@
-"""E4 plots and summary table from the raw measurements in results/e4/ (experiments/e4_skew.sh).
+"""E4 plots and summary tables from the raw measurements in results/e4/ (experiments/e4_skew.sh)
+and results/e4_quality/ (experiments/e4_quality.sh).
 
 docker compose exec spark-master python3 plots/e4.py
 """
 import numpy as np
 import pandas as pd
 
-from style import BLUE, INK2, plt
+from style import BLUE, INK2, SERIES, plt
 
 D = "results/e4"
 KEY = ["max_df", "dedup", "aqe"]
@@ -63,4 +64,31 @@ for a, col, fmt in [(a1, "seconds_mean", "{:.0f} s"), (a2, "shuffle_mib_mean", "
         a.annotate(fmt.format(v), (v, yi), xytext=(0, 7), textcoords="offset points", ha="center", color=INK2)
 fig.tight_layout()
 fig.savefig(f"{D}/e4_cost.png")
-print("plots written to", D)
+
+# 3) Effect on cluster quality: the same clustering with vs without the frequent-feature filter (3 LSH seeds)
+Q = "results/e4_quality"
+q = pd.read_csv(f"{Q}/runs.csv")
+q["variant"] = q.edges_list.str.contains("maxdf0.1").map({False: "merge only", True: "merge + filter"})
+quality = (q.groupby(["algo", "threshold", "variant"])
+           .agg(runs=("rep", "count"), edges=("edges", "mean"), clusters=("clusters", "mean"),
+                largest=("largest", "mean"), singletons=("singletons", "mean"),
+                purity=("purity", "mean"), purity_std=("purity", "std"),
+                completeness=("completeness", "mean"), completeness_std=("completeness", "std")))
+quality.round(4).to_csv(f"{Q}/summary.csv")
+print(quality.round(3).to_string())
+
+fig, axes = plt.subplots(1, 2, figsize=(9, 3.6), sharey=True)
+for ax, (algo, d) in zip(axes, quality.reset_index().groupby("algo")):
+    for (variant, v), color in zip(d.groupby("variant", sort=False), SERIES):
+        for metric, ls, marker in [("purity", "-", "o"), ("completeness", "--", "s")]:
+            ax.errorbar(v.threshold, v[metric] * 100, yerr=v[f"{metric}_std"] * 100, color=color, lw=2, ls=ls,
+                        marker=marker, ms=5, capsize=3, label=f"{variant}: {metric}")
+    ax.set(xlabel="similarity threshold (Jaccard)", title={"cc": "Connected components", "lpa": "Label propagation"}[algo])
+    ax.set_xticks(sorted(d.threshold.unique()))
+axes[0].set_ylabel("% of samples (mean ± std over 3 LSH seeds)")
+fig.legend(*axes[0].get_legend_handles_labels(), loc="lower center", ncol=4, fontsize=8,
+           bbox_to_anchor=(0.5, -0.07))
+fig.suptitle("Effect of the >10% feature filter on cluster quality (n = 15k, k = 5)")
+fig.tight_layout()
+fig.savefig(f"{Q}/e4_quality.png")
+print("plots written to", D, "and", Q)

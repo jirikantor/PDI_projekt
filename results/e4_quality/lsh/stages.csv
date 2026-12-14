@@ -1,0 +1,19 @@
+stage,name,tasks,shuffle_read,shuffle_write,task_min_ms,task_median_ms,task_max_ms,n,tables,seed,max_df,dedup,aqe
+23,$anonfun$withThreadLocalCaptured$1 at FutureTask.java:264,24,0,0,22.0,85.0,1253.0,15000,5,1,1.0,True,True
+26,parquet at NativeMethodAccessorImpl.java:0,24,0,438520222,2474.0,3157.0,4833.0,15000,5,1,1.0,True,True
+30,parquet at NativeMethodAccessorImpl.java:0,7,438520222,0,1200.0,2646.0,2929.0,15000,5,1,1.0,True,True
+23,$anonfun$withThreadLocalCaptured$1 at FutureTask.java:264,24,0,0,20.0,61.0,964.0,15000,5,1,0.1,True,True
+26,parquet at NativeMethodAccessorImpl.java:0,24,0,62292449,345.0,606.0,1484.0,15000,5,1,0.1,True,True
+30,parquet at NativeMethodAccessorImpl.java:0,4,62292449,0,689.0,868.0,878.0,15000,5,1,0.1,True,True
+23,$anonfun$withThreadLocalCaptured$1 at FutureTask.java:264,24,0,0,19.0,79.0,1106.0,15000,5,2,1.0,True,True
+26,parquet at NativeMethodAccessorImpl.java:0,24,0,458382843,2860.0,3480.0,4831.0,15000,5,2,1.0,True,True
+30,parquet at NativeMethodAccessorImpl.java:0,8,458382843,0,508.0,2502.0,2995.0,15000,5,2,1.0,True,True
+23,$anonfun$withThreadLocalCaptured$1 at FutureTask.java:264,24,0,0,20.0,73.0,1182.0,15000,5,2,0.1,True,True
+26,parquet at NativeMethodAccessorImpl.java:0,24,0,62889528,322.0,614.0,1707.0,15000,5,2,0.1,True,True
+30,parquet at NativeMethodAccessorImpl.java:0,4,62889528,0,862.0,889.0,921.0,15000,5,2,0.1,True,True
+23,$anonfun$withThreadLocalCaptured$1 at FutureTask.java:264,24,0,0,36.0,78.0,1045.0,15000,5,3,1.0,True,True
+26,parquet at NativeMethodAccessorImpl.java:0,24,0,465970337,2971.0,3497.0,5304.0,15000,5,3,1.0,True,True
+30,parquet at NativeMethodAccessorImpl.java:0,8,465970337,0,797.0,2606.0,3377.0,15000,5,3,1.0,True,True
+23,$anonfun$withThreadLocalCaptured$1 at FutureTask.java:264,24,0,0,24.0,73.0,1013.0,15000,5,3,0.1,True,True
+26,parquet at NativeMethodAccessorImpl.java:0,24,0,65708269,445.0,668.0,1646.0,15000,5,3,0.1,True,True
+30,parquet at NativeMethodAccessorImpl.java:0,4,65708269,0,805.0,902.0,1011.0,15000,5,3,0.1,True,True
