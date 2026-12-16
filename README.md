@@ -2,7 +2,8 @@
 
 PDI project 7. Builds a similarity graph of malware samples from EMBER 2018 with Apache Spark
 (MinHash LSH similarity join on sets of imported functions), clusters it with GraphFrames
-(connected components, label propagation) and evaluates the clusters against AVClass family labels.
+(connected components, label propagation) and evaluates the clusters against AVClass family labels. The technical report is
+[`docs/PDI_dokumentace.pdf`](docs/PDI_dokumentace.pdf) (in Czech).
 
 ```text
 EMBER 2018 JSONL ─► 01_prepare_ember: malicious samples with a family, import sets  ─► Parquet
@@ -122,16 +123,35 @@ docker compose exec spark-master spark-submit jobs/07_evaluate.py \
 - `results/families/families.csv`: how the 8 largest families are split among or merged into clusters
   (threshold 0.7 vs 0.3).
 
-Similar samples in the cluster of one family (live demo, ~40 s):
+## Live demo
 
-```bash
-docker compose exec spark-master spark-submit jobs/08_neighbours.py \
-    --clusters lsh_maxdf0.1_n400000_k5_dedup_t0.7_cc --family installmonster
-```
+Needs the prepared data, the E4 edge lists and the best cluster assignment. The demo runs write their
+measurements to `/tmp/demo` inside the container, so the committed results stay unchanged.
 
-It prints the family's largest cluster, its biggest sets of identical samples and the most similar pairs of
-distinct sets with the Jaccard similarity and the imports they share or not; the pairs go to
-`results/neighbours/<clusters>_<family>.csv`.
+1. LSH join on 15 000 samples without skew handling and with AQE off (~5 min). While it runs, the Spark UI
+   <http://localhost:4040> → Stages → the longest stage → Summary Metrics shows the skew: median task ~0.15 s,
+   max ~230 s. It rewrites the edge list `data/edges/lsh_maxdf1_n15000_k5.parquet` of E4 (same seed, same edges).
+
+   ```bash
+   docker compose exec spark-master spark-submit --conf spark.sql.adaptive.enabled=false \
+       jobs/05_lsh_join.py --n 15000 --tables 5 --results /tmp/demo
+   ```
+
+2. Connected components on the edges of the same subset with skew handling (from E4, ~1 min):
+
+   ```bash
+   docker compose exec spark-master spark-submit jobs/06_cluster.py \
+       --edges lsh_maxdf0.1_n15000_k5_dedup --n 15000 --threshold 0.7 --algo cc --results /tmp/demo
+   ```
+
+3. Similar samples in the cluster of one family (~40 s). It prints the family's largest cluster, its biggest
+   sets of identical samples and the most similar pairs of distinct sets with the Jaccard similarity and the
+   imports they share or not; the pairs go to `results/neighbours/<clusters>_<family>.csv`.
+
+   ```bash
+   docker compose exec spark-master spark-submit jobs/08_neighbours.py \
+       --clusters lsh_maxdf0.1_n400000_k5_dedup_t0.7_cc --family installmonster
+   ```
 
 ## Repository layout
 
@@ -143,6 +163,7 @@ distinct sets with the Jaccard similarity and the imports they share or not; the
 | `experiments/` | experiment scripts (E1–E4) |
 | `plots/` | summary tables and figures from the raw measurements (`style.py` = shared look) |
 | `results/` | raw measurements (`runs.csv`, `stages.csv`, `tasks.csv`), summaries, figures, best cluster assignment |
+| `docs/` | technical report (`PDI_dokumentace.pdf`, LaTeX source `main.tex`, `.bib`, figures in `fig/` copied from `results/`) |
 | `data/` | dataset and intermediate Parquet files (not committed) |
 
 The LSH join measures only the join itself (vectors are cached first). Shuffle sizes and task-time quantiles
@@ -153,7 +174,7 @@ per stage come from the driver's REST API.
 - Notebook with Intel Core i5-12450H (4 performance + 4 efficient cores, 12 threads), 16 GB RAM, NVMe SSD,
   Ubuntu 24.04, Docker (snap) with Compose v2.
 - Cluster as in `docker-compose.yml`: 2 workers, each 2 cores / 3 GB (container limit 2 CPUs / 4 GB);
-  executors 2 GB, driver 2 GB; AQE on (Spark default). E3b uses 1-core executors with 1.4 GB
+  executors 2 GB, driver 2 GB; AQE on (Spark default). The E3 executor runs use 1-core executors with 1.4 GB
   (`spark.cores.max` = 1–4).
 - MinHash LSH with 5 hash tables unless stated otherwise, minimum stored Jaccard similarity 0.3;
   3 repetitions with different MinHash seeds (clustering: 3 runs of the same graph).
