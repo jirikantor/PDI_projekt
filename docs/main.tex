@@ -1,0 +1,572 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage[left=1.875cm,text={17.25cm, 24.5cm},top=2.5cm]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[czech]{babel}
+\usepackage{graphicx}
+\usepackage{float}
+\graphicspath{{fig/}}   % copies of results/*/*.png produced by plots/*.py
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,fit,arrows.meta,backgrounds}
+\newcommand{\doplnit}[1]{\textcolor{red}{[DOPLNIT: #1]}}
+\usepackage{multicol}
+\RequirePackage{caption}
+\usepackage{subcaption}
+\usepackage{titlesec}
+\usepackage{booktabs}
+\usepackage{csquotes}
+\emergencystretch=3em % fewer overfull lines with long words / file names
+% klikatelné odkazy (sekce v obsahu)
+\RequirePackage[unicode]{hyperref}
+\usepackage[backend=biber]{biblatex} % Specify backend (biber or bibtex)
+\addbibresource{.bib}      % Specify the bibliography file
+
+\begin{document}
+    \begin{titlepage}
+        \begin{center}
+            \IfFileExists{fig/logo_cz.png}{
+                \begin{figure}
+                    \centering
+                    \includegraphics[width=0.8\linewidth]{logo_cz.png}
+                    \vspace{5cm}
+                \end{figure}
+            }{\vspace*{7cm}}
+            {\Huge PDI - Prostředí distribuovaných aplikací}
+            \\[1cm]
+            {\huge\textbf{Distribuovaný graf podobnosti a shlukování malwaru}}
+            \\[9cm]
+            {\Large
+                \begin{minipage}[t]{7cm}
+
+                   Jiří Kantor - xkanto16
+                \end{minipage}
+                    \hspace{2cm}
+                \begin{minipage}{5cm}
+                    \centering
+                    \vspace{1.40cm}
+                    \today
+                \end{minipage}
+            }
+        \end{center}
+    \end{titlepage}
+    \newpage
+
+%=====================================================================
+\section{Úvod}
+%=====================================================================
+Vzorky malwaru jsou málokdy zcela nové, nové verze přebírají kód, importované funkce i~strukturu
+starších. Propojení podobných vzorků pomáhá analytikům seskupit je do rodin a přiřadit je autorům.
+Graf podobnosti ale vyžaduje porovnat každý vzorek s~každým -- pro 100\,000 vzorků přibližně
+5~miliard párů, pro všech 377\,387 použitých vzorků přes 71~miliard.
+Projekt proto staví graf \emph{přibližným} similarity joinem (MinHash LSH) v~Apache Spark
+a shlukuje ho distribuovanými grafovými algoritmy v~GraphFrames.
+
+Výzkumnou otázkou je, zda tento postup dokáže ve velkém měřítku vytvořit graf
+podobnosti mezi vzorky malwaru, který je dost dobrý pro shlukování do rodin, a kolik to stojí.
+
+Odpověď hledáme čtyřmi experimenty: počet hash tabulek vs.\ recall a cena (E1), práh podobnosti
+a algoritmus shlukování (E2), škálování s~počtem vzorků a executorů (E3) a datový skew a jeho
+ošetření (E4). Všechny výsledky se dají reprodukovat skripty v~repozitáři (\texttt{experiments/},
+\texttt{plots/}) ze surových měření v~\texttt{results/}.
+
+%=====================================================================
+\section{Data a příprava featur}
+%=====================================================================
+Používáme datový set EMBER 2018 (feature version~2)~\cite{anderson2018ember}, který obsahuje informace o 1~milionu Windows PE souborů
+jako JSON lines se surovými featurami a rodinou \texttt{avclass}. Z každého záznamu využíváme rodinu malwaru \textbf{avclass}, označení \textbf{label}, identifikátor \textbf{sha256} a seznam importovaných funkcí.
+
+Ze 400\,000 škodlivých vzorků má rodinu 388\,567 a z~nich 11\,180 nemá žádný import, \textbf{použitelných
+je tedy 377\,387 vzorků z~2\,809 rodin}. Pět největších rodin tvoří 30\,\% dat.
+
+Vzorek reprezentujeme množinou importů \texttt{knihovna!funkce} (DLL malými písmeny, importy podle
+ordinálu jako \texttt{ordinalN}). \texttt{CountVectorizer(binary=True)} z~ní udělá řídký binární vektor.
+Na rozdíl od \texttt{HashingTF} je přesný a jeho slovník (542\,184 featur) umožní zpětně říct, které importy
+mají vzorky společné. Vzorek má průměrně 104 importů (medián 55). Podmnožiny pro škálování jsou
+vnořené a deterministické (prvních $N$ vzorků podle \texttt{xxhash64(sha256)}).
+
+Průzkum četností potvrdil skew, před kterým varuje zadání. \texttt{kernel32!CloseHandle} je v~49\,\%
+vzorků, \texttt{GetProcAddress} ve 47\,\% a 236 featur obsažených ve více než 10\,\% vzorků nese 44\,\%
+nenulových prvků. Důležitější se ukázal jiný jev: \textbf{23\,\% vzorků má nejvýše 3 importy a tisíce
+vzorků sdílejí identickou malou množinu} (tab.~\ref{tab:smallsets}) -- typicky packery, .NET a Visual Basic
+stuby, jejichž importy patří běhovému prostředí, ne malwaru.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lrr}
+\toprule
+Identická množina importů & vzorků & rodin \\
+\midrule
+\{\texttt{comctl32!InitCommonControls}, \texttt{kernel32!lstrcpy}\} & 36\,438 & 132 \\
+\{\texttt{mscoree!\_CorExeMain}\} (.NET) & 24\,073 & 508 \\
+\{\texttt{kernel32!LoadLibraryA}\} & 11\,984 & 128 \\
+\bottomrule
+\end{tabular}
+\caption{Nejčastější identické množiny importů. Všechny dvojice uvnitř mají Jaccardovu podobnost 1
+bez ohledu na rodinu.}
+\label{tab:smallsets}
+\end{table}
+
+%=====================================================================
+\section{Architektura systému}
+%=====================================================================
+Systém běží jako Spark standalone cluster v~Docker Compose na jednom stroji (obr.~\ref{fig:deploy}):
+kontejner \texttt{spark-master} (master a driver v~client módu) a dva workery. Každý worker nabízí
+2 jádra a 3\,GB paměti a kontejner je tvrdě omezen (\texttt{cpus: 2}, \texttt{mem\_limit: 4g}),
+jinak by si executory na jednom stroji braly všechna jádra a měření škálování by nic neříkalo. Všechny kontejnery mají stejný image (\texttt{apache/spark:3.5.10-java17-python3}
+s~numpy, pandas, matplotlib a GraphFrames 0.12.3) a stejný bind mount projektu \texttt{/app},
+který na jednom stroji plní roli sdíleného úložiště (HDFS/S3) pro data, Parquet i~checkpointy.
+Shuffle si executory ukládají na lokální disk kontejneru. Porty jsou jen na \texttt{127.0.0.1},
+protože standalone Spark nemá autentizaci.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  font=\small, node distance=4mm and 11mm,
+  job/.style={draw, rounded corners=2pt, fill=blue!6, minimum height=7mm, align=center, text width=25mm},
+  data/.style={draw, fill=gray!10, minimum height=7mm, align=center, text width=25mm},
+  arr/.style={-{Stealth[length=2mm]}, thick}]
+  % deployment: tree master -> workers -> shared /app
+  \begin{scope}[node/.style={draw, align=center, text width=42mm, minimum height=12mm}]
+    \node[node, fill=orange!8] (m) at (59mm,-40mm) {\textbf{spark-master}\\master + driver\\UI :8090, :4040};
+    \node[node, fill=green!8] (w1) at (21mm,-62mm) {\textbf{spark-worker-1}\\executor 2 jádra, 2\,GB};
+    \node[node, fill=green!8] (w2) at (97mm,-62mm) {\textbf{spark-worker-2}\\executor 2 jádra, 2\,GB};
+    % full-width bar under both workers
+    \node[draw, fill=gray!10, inner xsep=0pt, inner ysep=3.5mm, fit={(w1.west |- 0,-80mm) (w2.east |- 0,-80mm)},
+          label=center:{sdílená data \texttt{/app}}] (fs) {};
+    \draw[arr, <->] (m) -- node[above left, font=\scriptsize]{:7077} (w1);
+    \draw[arr, <->] (m) -- node[above right, font=\scriptsize]{:7077} (w2);
+    \draw[arr, <->] (w1.south) -- (w1.south |- fs.north);
+    \draw[arr, <->] (w2.south) -- (w2.south |- fs.north);
+    \draw[arr, <->] (m.south) -- (m.south |- fs.north);
+    \begin{scope}[on background layer]
+      \node[draw, rounded corners, fit=(m)(w1)(w2)(fs), inner sep=3mm, label={[font=\scriptsize]above left:Docker Compose, 1 hostitel}] {};
+    \end{scope}
+  \end{scope}
+\end{tikzpicture}
+\caption{Nasazení: Spark standalone cluster v~Docker Compose na jednom hostiteli.}
+\label{fig:deploy}
+\end{figure}
+
+Datovou pipeline ukazuje obr.~\ref{fig:pipeline}. Joby si předávají data přes Parquet. Přípravu dat (stažení, ověření, převod na Parquet, vektory) dělá
+idempotentní skript \texttt{prepare\_data.sh}, který hotové fáze přeskočí. Hrany LSH se počítají
+jednou na nejnižším prahu ($J \ge 0{,}3$) s~přesnou podobností, vyšší prahy jsou jen filtrem nad Parquetem.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  font=\small, node distance=4mm and 11mm,
+  job/.style={draw, rounded corners=2pt, fill=blue!6, minimum height=7mm, align=center, text width=25mm},
+  data/.style={draw, fill=gray!10, minimum height=7mm, align=center, text width=25mm},
+  arr/.style={-{Stealth[length=2mm]}, thick}]
+  % pipeline
+  \node[data] (raw) {EMBER JSONL\\(9,4\,GB)};
+  \node[job, right=of raw] (prep) {01 příprava\\filtr, importy};
+  \node[job, right=of prep] (vec) {03 vektorizace\\CountVectorizer};
+  \node[job, right=of vec] (lsh) {05 LSH join\\MinHashLSH};
+  \node[job, above=6mm of vec] (ex) {04 přesná reference\\(5k vzorků)};
+  \node[job, below=7mm of lsh] (cl) {06 shlukování\\GraphFrames CC/LPA};
+  \node[job, below=7mm of vec] (ev) {07 vyhodnocení\\rodiny, export};
+  \node[data, below=7mm of prep] (res) {results/\\CSV, grafy};
+  \draw[arr] (raw) -- (prep);
+  \draw[arr] (prep) -- node[above, font=\scriptsize]{Parquet} (vec);
+  \draw[arr] (vec) -- node[above, font=\scriptsize]{vektory} (lsh);
+  \draw[arr] (lsh) -- node[right, font=\scriptsize]{hrany (Parquet)} (cl);
+  \draw[arr] (cl) -- node[above, font=\scriptsize]{shluky} (ev);
+  \draw[arr] (ev) -- (res);
+  \draw[arr] (vec) -- (ex);
+  \draw[arr, dashed] (ex) -| node[pos=0.25, above, font=\scriptsize]{recall} (lsh);
+\end{tikzpicture}
+\caption{Datová pipeline. Čísla jsou joby v~\texttt{jobs/}, každý se spouští \texttt{spark-submit}
+v~kontejneru masteru.}
+\label{fig:pipeline}
+\end{figure}
+
+%=====================================================================
+\section{Apache Spark a GraphFrames v~projektu}
+%=====================================================================
+\subsection{Execution model, shuffle a skew}
+Apache Spark je engine pro distribuované zpracování velkých objemů dat. Vyhodnocuje transformace líně. Až \emph{akce} (zápis, \texttt{count}) spustí \emph{job}, který driver
+rozdělí na \emph{stage} a ty na \emph{tasky} -- jeden task zpracuje jednu partition na jednom jádře
+executoru~\cite{zaharia2012rdd,armbrust2015sparksql}. Široké transformace (\texttt{join}, \texttt{groupBy})
+vyžadují \emph{shuffle}: tasky zapíší výstup rozdělený podle klíče na disk a tasky další stage si ho
+stáhnou. Shuffle bývá nejdražší částí výpočtu, proto měříme jeho velikost. Stage skončí až s~nejpomalejším
+taskem, takže když jeden klíč nese nepoměrně víc dat (\emph{data skew}), ostatní jádra čekají -- ve Spark UI
+jako maximum $\gg$ medián časů tasků. Adaptive Query Execution (AQE, ve Spark 3.5 zapnuté)~\cite{sparkaqe}
+za běhu slučuje malé shuffle partitions a umí rozdělit příliš velké partitions v~sort-merge joinu.
+
+\subsection{Similarity join pomocí MinHash LSH}
+Místo porovnání každého vzorku s~každým rozdělí LSH vzorky do \uv{kyblíků} tak, aby podobné vzorky
+skončily spolu s~vysokou pravděpodobností, a přesně porovná jen dvojice ze stejného kyblíku (kandidáty).
+
+Podobnost dvou vzorků měříme Jaccardovou podobností $J(A,B) = |A\cap B| / |A\cup B|$, tedy podílem
+společných importů ze všech importů obou vzorků. MinHash~\cite{broder1997minhash} z~množiny udělá jediné
+číslo: náhodně zamíchá všechny možné importy a vezme ten, který z~množiny přijde první. Dvě množiny tak
+dostanou stejné číslo s~pravděpodobností přesně $J(A,B)$ -- čím víc importů sdílejí, tím spíš je ten první
+společný. Spark MLlib~\cite{sparkmllsh} míchání nahrazuje minimem hash funkce
+$h_i(x) = ((1 + x)\,a_i + b_i) \bmod p$ přes prvky množiny.
+
+Jeden MinHash je hrubý, proto \texttt{MinHashLSH} používá $k$ \uv{hash tabulek} s~jednou MinHash funkcí
+v~každé a dvojice je kandidátem, když se shodne aspoň v~jedné tabulce (jen OR-amplifikace). Dvojici
+s~podobností $J$ tedy najde s~pravděpodobností
+\begin{equation}
+P_k(J) = 1 - (1 - J)^k, \label{eq:lsh}
+\end{equation}
+a pro dvojice nad prahem $t$ platí dolní mez $1-(1-t)^k$~\cite{leskovec2020mmds}. Víc tabulek znamená
+vyšší recall, ale i~víc kandidátů a delší výpočet (E1).
+\texttt{approxSimilarityJoin} spočítá $k$ hashů každého vektoru, rozbalí je na řádky
+\texttt{(tabulka, hash)} a udělá podle nich equi-join -- tady je hlavní shuffle a zdroj skew, protože
+kyblík s~$m$ vzorky dá $m^2$ kandidátů. Pak odstraní duplicity a spočítá skutečnou vzdálenost, takže
+výsledek \textbf{nemá falešně pozitivní hrany} a aproximace jen ztrácí hrany -- proto měříme recall.
+
+\paragraph{Zdroje skew a jejich ošetření.} Častý import má v~každé tabulce nejmenší hash u~velké části
+vzorků, které ho obsahují (skew ze zadání). Silnější příčinou je ale to, že vzorky s~\emph{identickou}
+množinou mají stejné hashe ve \emph{všech} tabulkách -- všech 36\,438 vzorků s~\{\texttt{InitCommonControls},
+\texttt{lstrcpy}\} leží v~jednom kyblíku každé tabulky. Používáme proto dvě ošetření:
+\begin{enumerate}
+\item \textbf{Filtr častých featur}: \texttt{CountVectorizer(maxDF=0.1)} odstraní 236 importů
+obsažených ve více než 10\,\% vzorků. Mění tím podobnosti a 20\,047 vzorků (5\,\%) přijde o~všechny featury
+-- ty se hodnotí jako samostatné shluky.
+\item \textbf{Sloučení identických množin} (deduplikace, přepínač \texttt{-{}-dedup}): vzorky se stejnou množinou nahradí jeden reprezentant
+a LSH běží nad 50\,024 různými množinami (s~filtrem 47\,633) místo 377\,387 vzorků. Je \emph{bezztrátové}: dává stejný recall
+(ověřeno na 5k) a identické vzorky mají $J = 1$, takže connected components dávají stejné shluky
+(ověřeno na 15k).
+\end{enumerate}
+Salting a skew join v~AQE nepomohou: rozdělí obří kyblík mezi víc tasků, ale nezmenší kvadratický počet
+kandidátů. \texttt{approxSimilarityJoin} navíc salting nepodporuje.
+
+\subsection{Distribuované grafové algoritmy}
+Vrchol grafu je množina importů, hrana spojuje dvě množiny s~podobností $\ge t$. GraphFrames~\cite{dave2016graphframes} je knihovna
+pro grafy nad Spark DataFramy: graf drží jako dva DataFramy (vrcholy a hrany) a algoritmy počítá v~kolech, kdy si vrcholy vyměňují štítky se sousedy; každé kolo je join a agregace, tedy shuffle.
+
+\textbf{Connected components} (CC)~\cite{kiveris2014cc} dá do jednoho shluku vše, mezi čím vede cesta: vrcholy
+přebírají nejmenší štítek z~okolí, dokud se nic nemění. Jde o~\emph{single-linkage} -- když je $A$ podobné $B$
+a $B$ podobné $C$, skončí $A$ i~$C$ spolu, takže při nízkém prahu řetězce slabých podobností slévají rodiny.
+Aby plán výpočtu s~každým kolem nerostl, ukládá CC mezivýsledky jako checkpointy, a to na úložiště
+viditelné všem executorům (u~nás sdílený \texttt{/app}).
+
+\textbf{Label propagation} (LPA)~\cite{raghavan2007lpa} hledá husté skupiny: vrchol v~každém kole převezme
+štítek, který má většina jeho sousedů. Slabý most mezi dvěma skupinami proto štítek nepřenese a LPA umí
+rozdělit komponentu, kterou CC nechá vcelku. Běží pevný počet kol (u~nás 5) a ignoruje váhy hran.
+Používáme implementaci z~GraphX~\cite{gonzalez2014graphx}, varianta GraphFrames byla výrazně pomalejší.
+
+\subsection{Metriky kvality}
+Shluky porovnáváme s~rodinami \texttt{avclass}. Pro $N$ vzorků:
+\begin{align}
+\text{purity} &= \frac{1}{N}\sum_{\text{shluk } c} \max_{\text{rodina } f} |c \cap f|, &
+\text{completeness} &= \frac{1}{N}\sum_{\text{rodina } f} \max_{\text{shluk } c} |c \cap f|.
+\end{align}
+Purity měří, zda shluk obsahuje jedinou rodinu, completeness, zda rodina skončí v~jednom shluku.
+Jdou proti sobě (samé singletony mají purity~1, jeden shluk completeness~1), proto je uvádíme spolu
+s~počtem a velikostí shluků. Hodnotíme vždy všechny vzorky s~importy, vzorek bez hran je singleton.
+
+%=====================================================================
+\section{Návrh experimentů}
+%=====================================================================
+\begin{table}[H]
+\centering\small
+\begin{tabular}{p{2.6cm}p{3.6cm}p{4.4cm}p{4.6cm}}
+\toprule
+Experiment & Co měníme & Co měříme & Proč \\
+\midrule
+E1 LSH parametry & počet hash tabulek $k \in \{1,2,3,5,10,20\}$, 5k vzorků &
+recall proti přesné referenci, čas joinu, shuffle & kolik přesnosti aproximace ztrácí a kolik stojí recall \\
+E2 práh a shlukování & práh $t = 0{,}3$--$0{,}9$, CC vs.~LPA, všech 377k vzorků &
+počet shluků, největší shluk, purity, completeness, čas & které nastavení dává použitelné shluky rodin \\
+E3 škálování & počet vzorků 10k--vše; 1--4 executory, 100k & čas, speed-up, shuffle & jak join roste s~daty a zda škáluje \\
+E4 data skew & bez ošetření / filtr / sloučení / obojí; AQE vyp., 15k vzorků &
+rozdělení časů tasků (max vs.~medián), čas, shuffle, kvalita shluků & jak moc skew škodí a zda oprava mění výsledky \\
+\bottomrule
+\end{tabular}
+\caption{Přehled experimentů.}
+\end{table}
+
+\paragraph{Metodika.} Každé měření opakujeme třikrát (u~LSH s~různým seedem MinHash) a uvádíme průměr
+a směrodatnou odchylku. Měří se jen samotný join nebo grafový algoritmus včetně zápisu výsledku, vstup je
+předem v~cache. Shuffle a časy všech tasků čte job z~REST API driveru (filtrované podle \texttt{setJobGroup}).
+Na stroji mezitím nic jiného neběží. Experimenty jsme spouštěli v~pořadí E1, E4, E3, E2: E2 potřebuje
+graf všech dat s~ošetřením skew, který ověřuje E4 a jako vedlejší produkt vytvoří E3.
+
+\paragraph{Hardware a konfigurace.}\label{sec:hw} Notebook Intel Core i5-12450H (4 výkonná + 4 úsporná jádra, 12 vláken),
+15\,GB RAM, NVMe SSD, Ubuntu 24.04, Docker 29. Spark 3.5.10 (Java 17, Python 3.10), GraphFrames 0.12.3.
+Standardně 2 workery, každý s~jedním executorem se 2 jádry a 2\,GB (celkem 4 jádra), driver 2\,GB,
+AQE zapnuté, \texttt{spark.sql.shuffle.partitions = 200}. Volné místo pro shuffle na systémovém disku
+omezilo velikost E4.
+
+%=====================================================================
+\section{Experimenty}
+%=====================================================================
+\subsection{E1: počet hash tabulek, recall a cena}
+Přesná reference porovná všech 12,5~mil. dvojic z~5\,000 vzorků hrubou silou (\texttt{crossJoin}) za 112\,s
+a najde 567\,079 dvojic s~$J \ge 0{,}3$. \textbf{38\,\% z~nich má $J = 1$} (identické množiny), které LSH najde
+vždy, proto recall uvádíme \emph{bez nich}. Každá LSH hrana je i~v~referenci se stejnou podobností.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{rrrrrrr}
+\toprule
+$k$ & čas joinu [s] & shuffle [MiB] & recall $J{\ge}0{,}3$ [\%] & mez (\ref{eq:lsh}) & recall $J{\ge}0{,}5$ [\%] & mez (\ref{eq:lsh}) \\
+\midrule
+1  & $8{,}3 \pm 1{,}5$ & 164 & $37{,}9 \pm 4{,}4$ & 30,0 & $64{,}1 \pm 10{,}0$ & 50,0 \\
+2  & $11{,}4 \pm 2{,}6$ & 232 & $66{,}9 \pm 19{,}2$ & 51,0 & $90{,}2 \pm 6{,}5$ & 75,0 \\
+3  & $13{,}5 \pm 3{,}0$ & 263 & $80{,}1 \pm 16{,}4$ & 65,7 & $96{,}6 \pm 1{,}4$ & 87,5 \\
+5  & $21{,}0 \pm 2{,}3$ & 321 & $95{,}9 \pm 1{,}5$ & 83,2 & $99{,}7 \pm 0{,}2$ & 96,9 \\
+10 & $31{,}2 \pm 5{,}0$ & 369 & $99{,}4 \pm 0{,}8$ & 97,2 & $100{,}0$ & 99,9 \\
+20 & $53{,}0 \pm 6{,}3$ & 436 & $100{,}0$ & 99,9 & $100{,}0$ & 100,0 \\
+\bottomrule
+\end{tabular}
+\caption{E1: 5\,000 vzorků, 3 seedy (průměr $\pm$ std). Recall bez identických dvojic, mez = $1-(1-t)^k$.}
+\label{tab:e1}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.49\linewidth}\includegraphics[width=\linewidth]{e1_recall.png}\end{subfigure}
+\begin{subfigure}{0.49\linewidth}\includegraphics[width=\linewidth]{e1_cost.png}\end{subfigure}
+\caption{E1: recall podle počtu hash tabulek (vlevo), čas joinu a velikost shuffle (vpravo).}
+\label{fig:e1}
+\end{figure}
+
+Recall roste podle (\ref{eq:lsh}) rychle a saturuje: $k = 5$ najde 99,7\,\% dvojic
+s~$J \ge 0{,}5$, $k = 10$ prakticky všechny. Recall je vždy nad dolní mezí, protože většina dvojic má
+podobnost vyšší než právě $t$. Cena roste s~$k$ dál zhruba lineárně (čas $6{,}4\times$, shuffle $2{,}7\times$
+mezi $k=1$ a $20$). Velký rozptyl při $k = 2$--3 je očekávaný: jediná hash funkce rozhoduje o~mnoha dvojicích
+naráz. Dál používáme \textbf{$k = 5$}: pro $t \ge 0{,}5$ ztrácí méně než 0,3\,\% hran za pětinu času přesného výpočtu.
+
+\subsection{E2: práh podobnosti a algoritmus shlukování}
+Graf všech dat (hrany $J \ge 0{,}3$ ze sloučení + filtru, tj. s~ošetřením skew z~oddílu~\ref{sec:e4}; seed 1) filtrujeme na čtyři prahy a shlukujeme
+oběma algoritmy (LPA 5 kol), vždy 3$\times$ (tab.~\ref{tab:e2}). Graf ze seedu 1 má při $t = 0{,}3$ 17,2\,M hran, průměr přes
+tři seedy v~E3 je 17,9\,M.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{rlrrrrrr}
+\toprule
+$t$ & alg. & hran & shluků & největší & purity & completeness & čas [s] \\
+\midrule
+0,3 & CC  & 17,2\,M & 29\,822 & 284\,835 & 0,298 & \textbf{0,788} & $109{,}6 \pm 1{,}4$ \\
+0,3 & LPA & 17,2\,M & 31\,785 & 60\,807  & 0,643 & 0,511 & $184{,}0 \pm 0{,}4$ \\
+0,5 & CC  & 6,95\,M & 38\,713 & 64\,717  & 0,622 & 0,532 & $106{,}2 \pm 0{,}4$ \\
+0,5 & LPA & 6,95\,M & 41\,342 & 60\,778  & 0,734 & 0,478 & $128{,}8 \pm 1{,}7$ \\
+0,7 & CC  & 1,39\,M & 47\,762 & 36\,701  & 0,780 & 0,462 & $94{,}3 \pm 0{,}8$ \\
+0,7 & LPA & 1,39\,M & 50\,727 & 36\,701  & 0,798 & 0,448 & $106{,}9 \pm 2{,}9$ \\
+0,9 & CC  & 330\,k   & 59\,531 & 36\,701  & 0,828 & 0,427 & $85{,}7 \pm 1{,}9$ \\
+0,9 & LPA & 330\,k   & 61\,916 & 36\,701  & \textbf{0,836} & 0,420 & $105{,}1 \pm 2{,}0$ \\
+\bottomrule
+\end{tabular}
+\caption{E2: všech 377\,387 vzorků, 3 opakování. Purity a completeness mají nulový rozptyl (obě implementace
+jsou deterministické), čas je průměr $\pm$ std.}
+\label{tab:e2}
+\end{table}
+
+Nízký práh vytvoří obří komponentu, jak předpovídá zadání. Při $t = 0{,}3$
+spojí CC 284\,835 vzorků (75\,\% dat ze 2\,337 rodin) a purity klesne na 0,30. Vysoká completeness 0,79 je
+tu bezcenná: connected components jsou single-linkage shlukování, takže dvě rodiny spojí už jediný řetězec
+slabých podobností.
+
+LPA obří komponentu rozbije -- největší shluk má 60\,807 vzorků a purity stoupne na 0,64, za cenu nižší
+completeness (0,51). Vrchol přebírá štítek, který má většina jeho sousedů, takže slabý most mezi dvěma
+hustými skupinami je nespojí. Od $t = 0{,}7$ dávají oba algoritmy téměř stejné výsledky (největší shluk
+má u~obou 36\,701 vzorků), protože obří komponenta už nevzniká.
+
+Práh tedy řídí kompromis: s~rostoucím prahem roste purity (až na 0,84) a klesá completeness (na 0,42).
+Podle harmonického průměru obou metrik vybíráme \textbf{CC s~$t = 0{,}7$} (0,580). LPA s~$t = 0{,}5$ je
+rovnocenná (0,579), CC je ale jednodušší, nemá parametr počtu kol a je rychlejší (94 proti 129\,s).
+Celá vybraná konfigurace je tedy: filtr importů obsažených ve více než 10\,\% vzorků, sloučení
+identických množin, MinHashLSH s~$k = 5$, hrany s~$J \ge 0{,}7$ a connected components.
+Přiřazení všech vzorků ke shlukům je v~\texttt{results/best/}.
+
+Samotné shlukování je levné: 86--110\,s u~CC a 105--184\,s u~LPA, protože graf má díky sloučení identických
+množin jen 47\,633 vrcholů místo 377\,387 vzorků. Deset kol LPA místo pěti změní purity nejvýše o~0,012.
+LPA v~GraphX je proti očekávání deterministická -- všechna tři opakování dala stejné shluky.
+
+\subsection{E3: škálování}
+Join se sloučením a filtrem (oddíl~\ref{sec:e4}, $k = 5$) jsme spustili na vnořených podmnožinách 10k až všech 377k vzorků
+na standardním clusteru (tab.~\ref{tab:e3}, obr.~\ref{fig:e3} vlevo) a na 100k vzorcích s~1--4 executory
+po jednom jádře (obr.~\ref{fig:e3} vpravo; při 3--4 executorech běží dva na jednom workeru).
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{rrrrrr}
+\toprule
+vzorků & s~featurami & vstup LSH (množin) & hran & čas joinu [s] & shuffle [GiB] \\
+\midrule
+10\,000  & 9\,432   & 3\,208  & 38\,k   & $6{,}4 \pm 0{,}0$ & 0,03 \\
+50\,000  & 47\,267  & 11\,150 & 572\,k  & $39 \pm 3$ & 0,8 \\
+100\,000 & 94\,627  & 18\,525 & 1,83\,M & $121 \pm 9$ & 2,3 \\
+200\,000 & 189\,328 & 30\,582 & 6,08\,M & $403 \pm 53$ & 6,9 \\
+377\,387 & 357\,340 & 47\,633 & 17,9\,M & $1\,132 \pm 145$ & 18,4 \\
+\bottomrule
+\end{tabular}
+\caption{E3: čas joinu podle velikosti dat (2 executory $\times$ 2 jádra, sloučení + filtr, $k = 5$, 3 seedy).}
+\label{tab:e3}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.49\linewidth}\includegraphics[width=\linewidth]{e3_size.png}\end{subfigure}
+\begin{subfigure}{0.49\linewidth}\includegraphics[width=\linewidth]{e3_speedup.png}\end{subfigure}
+\caption{E3: čas joinu podle počtu vzorků s~referenčními průběhy $\sim n$ a $\sim n^2$ (vlevo)
+a speed-up podle počtu executorů na 100k vzorcích s~AQE slučováním partitions a bez něj (vpravo).}
+\label{fig:e3}
+\end{figure}
+
+Čas joinu roste mezi $n$ a $n^2$, nad 100k vzorků zhruba jako $n^{1{,}6}$.
+Počet hran a shuffle rostou téměř kvadraticky, protože i~po ošetření rostou největší kyblíky s~daty.
+Sloučení identických množin přitom pomáhá čím dál víc: na všech datech je jen 47\,633 různých množin na
+357\,340 vzorků, které po filtru mají nějakou featuru. Join celých dat trvá na 4 jádrech 19~minut.
+
+Speed-up se zastaví na ${\approx}1{,}7\times$ (255 $\to$ 152 $\to$ 152 $\to$ 149\,s pro 1--4 executory).
+Příčinu ukazují metriky stage: AQE sloučí partitions joinu podle malého vstupu (80\,MB), přestože výstup má
+2\,GB, takže join běží jen ve 2, 2, 3 a 5 taskách a další jádra nemají co dělat. Totéž platí na celých
+datech, kde join běží v~5 taskách a nejdelší trvá 16--20~min.
+
+Bez slučování partitions (200 tasků) je join o~10\,\% rychlejší a speed-up dosáhne $1{,}85\times$,
+saturace ale zůstává. Součet časů všech tasků totiž roste s~počtem executorů (250 $\to$ 270 $\to$ 378 $\to$
+502\,s), a to i~u~triviální stage zápisu -- stejná práce stojí při čtyřech souběžných jádrech dvojnásobek
+CPU času. Nejpravděpodobnější příčinou je hardware notebooku (sdílená paměť a cache, úsporná jádra, nižší
+turbo při zátěži), ne Spark. Zbytkový skew (nejtěžší kyblík 30--65\,s v~jednom tasku) je až třetí, menší
+limit.
+
+Při stejných 4 jádrech byly 2 executory po 2 jádrech rychlejší (121\,s) než 4 executory po jednom
+(135--149\,s). Tasky v~jednom executoru sdílejí jeho paměť, takže těžký task jí dostane víc.
+
+\subsection{E4: data skew a jeho ošetření}\label{sec:e4}
+Bez spuštění joinu jsme na všech datech změřili kyblíky ($k=5$): bez ošetření má největší 139\,720 vzorků
+(37\,\%) a kandidátních párů je 29~miliard. Filtr to sníží na 36\,713 vzorků a 9,1~mld. párů, sloučení na
+18\,572 a 553~mil., obojí na \textbf{8\,550 a 121~mil.} ($240\times$ méně). Bez ošetření by join na celých
+datech nedoběhl, E4 proto měří na 15\,000 vzorcích.
+
+\begin{table}[H]
+\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+Varianta & vstup LSH & čas joinu [s] & shuffle & hran & tasků & max / medián tasku [s] \\
+\midrule
+bez ošetření & 15\,000 & $331 \pm 15$ & 5,6\,GiB & 5,21\,M & 5 & 303 / 156 \\
+bez ošetření, AQE vyp. & 15\,000 & $317 \pm 10$ & 6,6\,GiB & 5,21\,M & 200 & 227 / 0,15 \\
+filtr ${>}10\,\%$ & 14\,186 & $90 \pm 5$ & 1,7\,GiB & 2,37\,M & 4 & 78 / 69 \\
+sloučení množin & 4\,610 & $29{,}8 \pm 0{,}1$ & 433\,MiB & 654\,k & 24 & 5,1 / 3,6 \\
+sloučení + filtr & 4\,432 & $7{,}0 \pm 0{,}3$ & 61\,MiB & 75\,k & 24 & 1,4 / 0,6 \\
+\bottomrule
+\end{tabular}
+\caption{E4: 15\,000 vzorků, $k = 5$, 3 seedy. Tasky a časy se týkají nejtěžší stage joinu.
+U~sloučení jsou hrany mezi množinami, sloučení samo trvá dalších ${\approx}15$\,s.}
+\label{tab:e4}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.62\linewidth]{e4_tasks.png}
+\caption{E4: rozdělení časů tasků v~nejtěžší stage joinu (log. osa).}
+\label{fig:e4}
+\end{figure}
+
+Bez AQE ukazuje nejtěžší stage učebnicový skew: ze 200 tasků má medián 0,15\,s
+a nejpomalejší 227\,s (poměr ${\approx}1\,600\times$), práci nese 3--5 tasků. Tento běh slouží i~v~demu
+jako skewed stage ve Spark UI. AQE vidí malý vstup stage (70\,MB) a sloučí ji do 4--5 partitions, takže
+\uv{straggler} zmizí -- ale každý task běží 150--300\,s a celkový čas je skoro stejný (331 vs.~317\,s).
+\textbf{AQE skew skryje, ale nezmenší}: skutečná práce je kvadratický počet párů v~obřích kyblících
+a ten zmenší jen úprava dat. Filtr zrychlí join $3{,}7\times$, sloučení $11\times$ a kombinace
+\textbf{$47\times$ při $94\times$ menším shuffle}, tasky jsou pak rovnoměrné.
+
+\paragraph{Vliv ošetření na kvalitu shluků.} Sloučení je bezztrátové, kvalitu může změnit jen filtr.
+Porovnáváme proto shlukování hran \uv{jen sloučení} a \uv{sloučení + filtr} na 15\,000 vzorcích
+(3 seedy LSH, prahy a algoritmy jako v~E2, tab.~\ref{tab:e4q}).
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{rl|rrr|rr}
+\toprule
+ & & \multicolumn{3}{c|}{CC} & \multicolumn{2}{c}{LPA} \\
+$t$ & varianta & největší & purity & completeness & purity & completeness \\
+\midrule
+0,3 & jen sloučení     & 9\,326 & 0,326 & 0,802 & 0,501 & 0,641 \\
+    & sloučení + filtr & 2\,196 & 0,602 & 0,561 & 0,708 & 0,518 \\
+0,5 & jen sloučení     & 2\,471 & 0,597 & 0,592 & 0,655 & 0,570 \\
+    & sloučení + filtr & 1\,450 & 0,746 & 0,509 & 0,779 & 0,490 \\
+0,7 & jen sloučení     & 1\,440 & 0,749 & 0,536 & 0,783 & 0,522 \\
+    & sloučení + filtr & 1\,450 & 0,819 & 0,471 & 0,834 & 0,458 \\
+0,9 & jen sloučení     & 1\,440 & 0,834 & 0,490 & 0,845 & 0,478 \\
+    & sloučení + filtr & 1\,450 & 0,863 & 0,441 & 0,867 & 0,439 \\
+\bottomrule
+\end{tabular}
+\caption{E4 -- vliv filtru na kvalitu shluků (15\,000 vzorků, průměr přes 3 seedy LSH, std $\le 0{,}011$).}
+\label{tab:e4q}
+\end{table}
+
+Filtr výsledek \emph{mění}: při každém prahu a u~obou algoritmů zvýší purity
+a sníží completeness. Ubude hran mezi rodinami (méně slévání), ale vzorky propojené hlavně běžnými importy
+skončí samostatně (víc tříštění). \textbf{Při nízkém prahu filtr pomáhá} -- CC při $t = 0{,}3$ bez filtru spojí
+62\,\% vzorků do jedné komponenty s~purity 0,33, s~filtrem je největší shluk 2\,196 vzorků a purity 0,60.
+\textbf{Při vysokém prahu mírně škodí}: hrany nad $t \ge 0{,}7$ jsou i~bez filtru převážně uvnitř rodin
+a harmonický průměr obou metrik vychází bez filtru asi o~0,03 lépe. Na celých datech je ale filtr nutný kvůli ceně.
+
+\subsection{Rodiny: jak se dělí a slučují}
+Tabulka~\ref{tab:families} ukazuje osm největších rodin v~nejlepší konfiguraci a pro srovnání při $t = 0{,}3$.
+
+\begin{table}[H]
+\centering\footnotesize\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lr|rrrr|rrr}
+\toprule
+ & & \multicolumn{4}{c|}{CC, $t = 0{,}7$} & \multicolumn{3}{c}{CC, $t = 0{,}3$} \\
+rodina & vzorků & v~hl. shl. & rodina tvoří & velikost & shluků & v~hl. shl. & rodina tvoří & velikost \\
+\midrule
+xtrat          & 35\,954 & 97\,\% & 95\,\%  & 36\,701 & 58    & 99\,\%   & 12,5\,\% & 284\,835 \\
+zbot           & 23\,684 & 21\,\% & 98,5\,\% & 4\,991 & 586   & 86\,\%   & 7,1\,\%  & 284\,835 \\
+ramnit         & 20\,378 & 13\,\% & 99,9\,\% & 2\,629 & 2\,154 & 74\,\%  & 5,3\,\%  & 284\,835 \\
+sality         & 18\,157 & 7\,\%  & 100\,\%  & 1\,235 & 1\,660 & 65\,\%  & 4,1\,\%  & 284\,835 \\
+installmonster & 16\,668 & 39\,\% & 100\,\%  & 6\,581 & 15    & 99,9\,\% & 5,8\,\%  & 284\,835 \\
+zusy           & 14\,107 & 81\,\% & 93\,\%   & 12\,244 & 263  & 98\,\%   & 4,8\,\%  & 284\,835 \\
+emotet         & 12\,538 & 4\,\%  & 99\,\%   & 479    & 1\,052 & 8\,\%   & 99,8\,\% & 1\,053 \\
+vtflooder      & 12\,150 & 12\,\% & 100\,\%  & 1\,442 & 9     & 21\,\%   & 98\,\%   & 2\,585 \\
+\bottomrule
+\end{tabular}
+\caption{Osm největších rodin. \uv{v hl.~shl.} = podíl rodiny v~jejím největším shluku,
+\uv{rodina tvoří} = podíl rodiny v~tomto shluku, \uv{shluků} = počet shluků s~aspoň 2 vzorky,
+do kterých rodina zasahuje.}
+\label{tab:families}
+\end{table}
+
+Při $t = 0{,}3$ pohltí obří komponenta šest z~osmi rodin a žádná v~ní netvoří víc
+než 12,5\,\% (\textbf{slévání}). Při $t = 0{,}7$ jsou hlavní shluky čisté (93--100\,\%), ale rodiny se různě
+\textbf{tříští} podle své povahy: xtrat, zusy a installmonster mají stabilní importy a drží pohromadě
+(největší shluk xtrat je identická množina \{\texttt{InitCommonControls}, \texttt{lstrcpy}\}).
+Ramnit a sality jsou souborové viry -- importy patří infikovanému hostiteli, takže se rozpadnou na tisíce
+shluků. Emotet mění packery s~každou vlnou. U~vtflooderu má 9\,324 vzorků jediný import
+\texttt{LoadLibraryA}, který odstraní filtr, a skončí jako singletony -- přímý dopad ošetření skew na kvalitu.
+V~nejlepší konfiguraci je 10\,\% vzorků samostatně a čtyři shluky s~aspoň 10\,000 vzorky nesou 23\,\% dat.
+
+%=====================================================================
+\section{Závěr}
+%=====================================================================
+Výzkumná otázka zněla, zda přibližný similarity join ve velkém měřítku vytvoří graf podobnosti vzorků
+malwaru dost dobrý pro shlukování do rodin a kolik to stojí. Odpovědí je ano, s~výhradami.
+
+Z~grafu z~LSH joinu jde získat čisté shluky rodin: v~nejlepší konfiguraci (CC, $t=0{,}7$) mají shluky purity 0,78 a completeness 0,46 a rodiny se stabilními importy
+skončí z~velké části v~jednom shluku. Aproximace kvalitu prakticky neomezuje -- s~$k = 5$ ztrácí LSH méně
+než 0,3\,\% hran nad prahem 0,5. Omezuje ji reprezentace (množina importů nezachytí souborové viry ani
+zabalené vzorky) a šumové značky \texttt{avclass}, takže completeness zůstává pod 0,5.
+
+\textbf{Cena} je dána hlavně skew. Bez ošetření se join pro celá data nedá spočítat (29~mld. kandidátních
+párů). Sloučení identických množin a filtr častých featur zrychlí join na 15\,000 vzorcích $47\times$;
+na celých datech pak trvá na 4 jádrech 19~minut a shlukování 1--3~minuty.
+Čas roste s~daty zhruba jako $n^{1{,}6}$ a na jednom stroji se dá zrychlit nejvýš asi dvakrát.
+
+\subsection{Limity a možná zlepšení}
+Celý Spark cluster jsme provozovali v~kontejnerech na jediném notebooku s~omezenými zdroji (konfigurace v~oddílu~\ref{sec:hw}). Přidaný executor tak nepřinesl
+nový hardware, jen další jádra téhož procesoru, a speed-up v~E3 brzdil spíš notebook než Spark. Jak by
+výpočet škáloval na více fyzických strojích, tato měření neukazují.
+
+Vzorky jsme porovnávali jen podle importovaných funkcí, a ty o~rodině vypovídají jen někdy. Souborové
+viry nesou importy infikovaného programu a zabalené vzorky importují jen pár funkcí rozbalovače, takže se
+jejich rodiny trhají nebo slévají. Pomoct by mohly další informace z~datasetu EMBER, například histogram
+bajtů nebo názvy sekcí.
+
+\section*{Využití nástrojů generativní umělé inteligence}
+Při řešení projektu byl použit model Claude Opus 5.5 (Anthropic). Sloužil pro analýzu a pochopení tématu a použitých technologií v projektu. Dále byl použit pro pomoc při implementaci a ladění kódu, analýzu výsledků a pro formulaci dokumentace.
+
+\renewcommand*{\bibfont}{\footnotesize}
+\printbibliography[title={Literatura}]
+
+\end{document}
