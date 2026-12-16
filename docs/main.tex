@@ -288,7 +288,7 @@ Na stroji mezitím nic jiného neběží. Experimenty jsme spouštěli v~pořad�
 graf všech dat s~ošetřením skew, který ověřuje E4 a jako vedlejší produkt vytvoří E3.
 
 \paragraph{Hardware a konfigurace.}\label{sec:hw} Notebook Intel Core i5-12450H (4 výkonná + 4 úsporná jádra, 12 vláken),
-15\,GB RAM, NVMe SSD, Ubuntu 24.04, Docker 29. Spark 3.5.10 (Java 17, Python 3.10), GraphFrames 0.12.3.
+16\,GB RAM, NVMe SSD, Ubuntu 24.04, Docker 29. Spark 3.5.10 (Java 17, Python 3.10), GraphFrames 0.12.3.
 Standardně 2 workery, každý s~jedním executorem se 2 jádry a 2\,GB (celkem 4 jádra), driver 2\,GB,
 AQE zapnuté, \texttt{spark.sql.shuffle.partitions = 200}. Volné místo pro shuffle na systémovém disku
 omezilo velikost E4.
@@ -491,7 +491,7 @@ $t$ & varianta & největší & purity & completeness & purity & completeness \\
     & sloučení + filtr & 1\,450 & 0,863 & 0,441 & 0,867 & 0,439 \\
 \bottomrule
 \end{tabular}
-\caption{E4 -- vliv filtru na kvalitu shluků (15\,000 vzorků, průměr přes 3 seedy LSH, std $\le 0{,}011$).}
+\caption{E4 -- vliv filtru na kvalitu shluků (15\,000 vzorků, průměr přes 3 seedy LSH, std $\le 0{,}012$).}
 \label{tab:e4q}
 \end{table}
 
