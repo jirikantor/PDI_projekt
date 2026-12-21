@@ -130,7 +130,7 @@ measurements to `/tmp/demo` inside the container, so the committed results stay 
 
 1. LSH join on 15 000 samples without skew handling and with AQE off (~5 min). While it runs, the Spark UI
    <http://localhost:4040> → Stages → the longest stage → Summary Metrics shows the skew: median task ~0.15 s,
-   max ~230 s. It rewrites the edge list `data/edges/lsh_maxdf1_n15000_k5.parquet` of E4 (same seed, same edges).
+   max ~230 s. It rewrites the edge list `data/edges/lsh_maxdf1_n15000_k5.parquet` left by E4 (seed 3 → seed 1); no later step reads it.
 
    ```bash
    docker compose exec spark-master spark-submit --conf spark.sql.adaptive.enabled=false \
