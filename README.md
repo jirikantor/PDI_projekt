@@ -2,8 +2,13 @@
 
 PDI project 7. Builds a similarity graph of malware samples from EMBER 2018 with Apache Spark
 (MinHash LSH similarity join on sets of imported functions), clusters it with GraphFrames
-(connected components, label propagation) and evaluates the clusters against AVClass family labels. The technical report is
-[`docs/PDI_dokumentace.pdf`](docs/PDI_dokumentace.pdf) (in Czech).
+(connected components, label propagation) and evaluates the clusters against AVClass family labels.
+
+Report, slides and video (in Czech):
+
+- technical report: [`docs/PDI_dokumentace.pdf`](docs/PDI_dokumentace.pdf)
+- presentation slides: [`docs/prezentace.pdf`](docs/prezentace.pdf)
+- video of the presentation and the live demo: <https://nextcloud.fit.vutbr.cz/s/FWy5Px6PzzZfGt3>
 
 ```text
 EMBER 2018 JSONL ─► 01_prepare_ember: malicious samples with a family, import sets  ─► Parquet
@@ -164,7 +169,7 @@ measurements to `/tmp/demo` inside the container, so the committed results stay 
 | `experiments/` | experiment scripts (E1–E4) |
 | `plots/` | summary tables and figures from the raw measurements (`style.py` = shared look) |
 | `results/` | raw measurements (`runs.csv`, `stages.csv`, `tasks.csv`), summaries, figures, best cluster assignment |
-| `docs/` | technical report (`PDI_dokumentace.pdf`, LaTeX source `main.tex`, `.bib`, figures in `fig/` copied from `results/`) |
+| `docs/` | technical report (`PDI_dokumentace.pdf`, LaTeX source `main.tex`, `.bib`, figures in `fig/` copied from `results/`), presentation slides (`prezentace.pdf`) |
 | `data/` | dataset and intermediate Parquet files (not committed) |
 
 The LSH join measures only the join itself (vectors are cached first). Shuffle sizes and task-time quantiles
