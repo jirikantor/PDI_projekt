@@ -118,7 +118,8 @@ docker compose exec spark-master spark-submit jobs/07_evaluate.py \
 ```
 
 - `results/best/clusters_lsh_maxdf0.1_n400000_k5_dedup_t0.7_cc.csv.gz`: cluster assignment of all 377 387 samples
-  (`sha256, avclass, cluster`; clusters numbered by size, 0 = largest).
+  for the best configuration, a gzip-compressed CSV (`sha256, avclass, cluster`; clusters numbered by size,
+  0 = largest). pandas and Spark read it directly; to look inside: `zcat <file> | head`.
 - `results/best/cluster_sizes.csv`: number of clusters and samples per cluster-size bin.
 - `results/families/families.csv`: how the 8 largest families are split among or merged into clusters
   (threshold 0.7 vs 0.3).
