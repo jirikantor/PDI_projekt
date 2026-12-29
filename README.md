@@ -10,6 +10,7 @@ Report, slides and video (in Czech):
 - presentation slides: [`docs/prezentace.pdf`](docs/prezentace.pdf)
 - video of the presentation and the live demo: <https://nextcloud.fit.vutbr.cz/s/FWy5Px6PzzZfGt3>
 
+## System Overview
 ```text
 EMBER 2018 JSONL ─► 01_prepare_ember: malicious samples with a family, import sets  ─► Parquet
                  ─► 03_vectorize: sparse binary vectors (optional >10 % frequent-feature filter)
