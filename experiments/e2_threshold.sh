@@ -4,6 +4,10 @@
 #   spark-submit jobs/05_lsh_join.py --n 400000 --tables 5 --seed 1 --max-df 0.1 --dedup --results /app/results/lsh_full
 # 3 repetitions (runtime; LPA breaks ties randomly). One LPA run with 10 rounds per threshold checks convergence.
 # Starts from an empty result file; keep the machine awake and otherwise idle while it runs.
+#
+# Usage: bash experiments/e2_threshold.sh
+#
+# Author: Jiří Kantor (xkanto16)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 rm -f results/e2/runs.csv

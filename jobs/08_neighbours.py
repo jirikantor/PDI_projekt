@@ -4,9 +4,13 @@ Takes the family's largest cluster in an assignment from 06_cluster.py, lists it
 samples and the most similar pairs of distinct sets (the graph edges inside the cluster) with the Jaccard
 similarity and the imports they share or not. Imports are the ones LSH compared (after the --max-df filter).
 
-docker compose exec spark-master spark-submit jobs/08_neighbours.py \
-    --clusters lsh_maxdf0.1_n400000_k5_dedup_t0.7_cc --family zusy
+Usage:
+    docker compose exec spark-master spark-submit jobs/08_neighbours.py \
+        --clusters lsh_maxdf0.1_n400000_k5_dedup_t0.7_cc --family zusy
+
 Output: results/neighbours/<clusters>_<family>.csv (one row per pair)
+
+Author: Jiří Kantor (xkanto16)
 """
 import argparse
 import os
@@ -29,9 +33,11 @@ t = float(t)
 vtag = re.search(r"maxdf[\d.]+", edges_name).group()
 
 spark = SparkSession.builder.appName("08-neighbours").getOrCreate()
+# load the cluster assignment and the sets of identical samples
 assign = spark.read.parquet(f"/app/data/clusters/{args.clusters}.parquet")
 members = spark.read.parquet(f"/app/data/edges/{edges_name}_members.parquet")   # sha256 -> rep of its set
 
+# find the cluster with most samples of the family (ties: smallest id) and take all its samples
 fam = assign.where(F.col("avclass") == args.family)
 fam_n = fam.count()
 assert fam_n, f"family {args.family} not in {args.clusters}"
@@ -63,6 +69,7 @@ vec = {r.sha256: {vocab[i] for i in r.vec.indices}
        for r in spark.read.parquet(f"/app/data/vectors_{vtag}.parquet")
        .where(F.col("sha256").isin(list(reps))).select("sha256", "vec").collect()}
 
+# for every pair, split the imports into shared ones and those only one side has
 rows = []
 for r in pairs.itertuples():
     A, B = vec[r.a], vec[r.b]
@@ -79,6 +86,7 @@ for r in pairs.itertuples():
     print(f"  only a: {', '.join(sorted(A - B)) or '-'}")
     print(f"  only b: {', '.join(sorted(B - A)) or '-'}")
 
+# save the pairs to a CSV file
 os.makedirs(f"{args.results}/neighbours", exist_ok=True)
 pd.DataFrame(rows).to_csv(f"{args.results}/neighbours/{args.clusters}_{args.family}.csv", index=False)
 spark.stop()

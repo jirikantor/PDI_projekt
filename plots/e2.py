@@ -1,6 +1,9 @@
 """E2 table and plot from the raw measurements in results/e2/ (experiments/e2_threshold.sh).
 
-docker compose exec spark-master python3 plots/e2.py
+Usage:
+    docker compose exec spark-master python3 plots/e2.py
+
+Author: Jiří Kantor (xkanto16)
 """
 import pandas as pd
 
@@ -10,7 +13,7 @@ D = "results/e2"
 runs = pd.read_csv(f"{D}/runs.csv")
 runs["method"] = runs.algo.str.upper() + runs.max_iter.fillna(0).astype(int).map(lambda i: f" ({i} rounds)" if i else "")
 
-# Table required by the assignment: per threshold and algorithm (mean over repetitions)
+# table required by the assignment: per threshold and algorithm (mean over repetitions)
 table = (runs.groupby(["threshold", "method"])
          .agg(runs=("rep", "count"), edges=("edges", "first"), clusters=("clusters", "mean"),
               largest=("largest", "mean"), singletons=("singletons", "mean"), in_nontrivial=("in_nontrivial", "mean"),
@@ -20,7 +23,7 @@ table.round(4).to_csv(f"{D}/summary.csv")
 pd.set_option("display.width", 250)
 print(table.round(3).to_string())
 
-# Purity and completeness vs threshold: color = algorithm, line style = metric
+# purity and completeness vs threshold: color = algorithm, line style = metric
 main = table.reset_index()
 main = main[main.method.isin(["CC", "LPA (5 rounds)"])]
 fig, ax = plt.subplots(figsize=(6, 3.6))

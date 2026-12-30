@@ -6,9 +6,13 @@ of its set. Samples without any edge, and samples left without features by the f
 are singleton clusters, so every run is evaluated on the same samples (all with imports, sample_rank < n).
 Only the graph algorithm (plus writing the set-level result) is timed.
 
-docker compose exec spark-master spark-submit jobs/06_cluster.py \
-    --edges lsh_maxdf0.1_n400000_k5_dedup --n 400000 --threshold 0.5 --algo cc
+Usage:
+    docker compose exec spark-master spark-submit jobs/06_cluster.py \
+        --edges lsh_maxdf0.1_n400000_k5_dedup --n 400000 --threshold 0.5 --algo cc
+
 Output: data/clusters/<edges>_t<T>_<algo>.parquet (sha256, avclass, cluster), a row appended to <results>/runs.csv
+
+Author: Jiří Kantor (xkanto16)
 """
 import argparse
 import os

@@ -2,6 +2,10 @@
 # E1: LSH recall, runtime and shuffle vs. number of hash tables on the 5k sample (exact reference
 # must exist: jobs/04_exact_reference.py). 3 repetitions with different MinHash seeds.
 # Starts from empty result files; keep the machine awake and otherwise idle while it runs.
+#
+# Usage: bash experiments/e1_hash_tables.sh
+#
+# Author: Jiří Kantor (xkanto16)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 rm -f results/e1/runs.csv results/e1/stages.csv results/e1/recall.csv

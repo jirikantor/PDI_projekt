@@ -5,6 +5,10 @@
 # The LSH seed is the repetition (CC and GraphX LPA are deterministic for given edges); the edge file name has
 # no seed, so each seed's edges are clustered right after they are computed. All 15000 samples are evaluated.
 # Starts from empty result files; keep the machine awake and otherwise idle while it runs.
+#
+# Usage: bash experiments/e4_quality.sh
+#
+# Author: Jiří Kantor (xkanto16)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 R=results/e4_quality

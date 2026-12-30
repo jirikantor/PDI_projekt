@@ -1,4 +1,7 @@
-"""Shared look of all report plots (import before plotting)."""
+"""Shared look of all report plots (import before plotting).
+
+Author: Jiří Kantor (xkanto16)
+"""
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt

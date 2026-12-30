@@ -1,6 +1,9 @@
 """E3 plots and summary tables from the raw measurements in results/e3/ (experiments/e3_scaling.sh).
 
-docker compose exec spark-master python3 plots/e3.py
+Usage:
+    docker compose exec spark-master python3 plots/e3.py
+
+Author: Jiří Kantor (xkanto16)
 """
 import os
 

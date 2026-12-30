@@ -1,6 +1,9 @@
 """E1 plots and summary table from the raw measurements in results/e1/ (experiments/e1_hash_tables.sh).
 
-docker compose exec spark-master python3 plots/e1.py
+Usage:
+    docker compose exec spark-master python3 plots/e1.py
+
+Author: Jiří Kantor (xkanto16)
 """
 import numpy as np
 import pandas as pd
@@ -12,7 +15,7 @@ runs = pd.read_csv(f"{D}/runs.csv")
 rec = pd.read_csv(f"{D}/recall.csv")
 ks = sorted(runs.tables.unique())
 
-# Summary table: mean / std / min / max over repetitions (seeds)
+# summary table: mean / std / min / max over repetitions (seeds)
 cost = runs.groupby("tables").agg(runs=("seed", "count"), seconds_mean=("seconds", "mean"),
                                   seconds_std=("seconds", "std"), seconds_min=("seconds", "min"),
                                   seconds_max=("seconds", "max"),
@@ -25,7 +28,7 @@ summary = cost.join(r)
 summary.round(4).to_csv(f"{D}/summary.csv")
 print(summary.round(3).to_string())
 
-# 1) Recall vs number of hash tables (identical pairs excluded), with the theoretical lower bound
+# 1) recall vs number of hash tables (identical pairs excluded), with the theoretical lower bound
 fig, ax = plt.subplots(figsize=(6, 3.6))
 grid = np.linspace(1, max(ks), 200)
 for t, color in zip([0.3, 0.4, 0.5], SERIES):
@@ -41,7 +44,7 @@ ax.set_xticks(ks, [str(k) for k in ks])
 ax.legend(loc="lower right")
 fig.savefig(f"{D}/e1_recall.png")
 
-# 2) Recall per similarity band vs theory 1-(1-J)^k: the LSH "S-curve" for small k
+# 2) recall per similarity band vs theory 1-(1-J)^k: the LSH "S-curve" for small k
 fig, ax = plt.subplots(figsize=(6, 3.6))
 jj = np.linspace(0.3, 1, 100)
 for k, color in zip([1, 2, 3], SERIES):
@@ -54,7 +57,7 @@ ax.set(xlabel="exact Jaccard similarity of the pair (band midpoint)", ylabel="pa
 ax.legend(loc="lower right")
 fig.savefig(f"{D}/e1_recall_bands.png")
 
-# 3) Cost: runtime and shuffle (two panels, no dual axis)
+# 3) cost: runtime and shuffle (two panels, no dual axis)
 fig, (a1, a2) = plt.subplots(1, 2, figsize=(8, 3.2), sharex=True)
 a1.errorbar(cost.index, cost.seconds_mean, yerr=cost.seconds_std.fillna(0), color=BLUE, lw=2, marker="o",
             ms=5, capsize=3)

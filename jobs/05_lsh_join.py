@@ -6,10 +6,14 @@ per set (J = 1 inside a set is known without computing), the member map lets lat
 Metrics come from the driver's own REST API (shuffle bytes, task-time quantiles per stage of the timed job group).
 If an exact reference exists for the same sample (jobs/04_exact_reference.py), recall is computed as well.
 
-docker compose exec spark-master spark-submit jobs/05_lsh_join.py --n 5000 --tables 5 --seed 1
+Usage:
+    docker compose exec spark-master spark-submit jobs/05_lsh_join.py --n 5000 --tables 5 --seed 1
+
 Output: data/edges/lsh_maxdf<X>_n<N>_k<K>[_dedup].parquet (a, b, jaccard; a < b; with --dedup between representatives)
         and with --dedup ..._members.parquet (sha256, rep); rows appended to <results>/runs.csv,
         <results>/stages.csv, <results>/tasks.csv (every task of the timed stages) and (with a reference) recall.csv
+
+Author: Jiří Kantor (xkanto16)
 """
 import argparse
 import json
@@ -38,6 +42,7 @@ members_out = f"/app/data/edges/lsh_{tag}_members.parquet"
 
 spark = SparkSession.builder.appName(f"05-lsh-{tag}-s{args.seed}").getOrCreate()
 sc = spark.sparkContext
+# load the vectors; with --dedup keep only one representative per feature set (timed separately)
 t_prep = time.perf_counter()
 vec = spark.read.parquet(f"/app/data/vectors_{vtag}.parquet").where(F.col("sample_rank") < args.n).select("sha256", "vec")
 samples = vec.count()
@@ -52,6 +57,7 @@ vec = vec.repartition(24).cache()
 lsh_input = vec.count()
 prep_seconds = time.perf_counter() - t_prep
 
+# MinHash with k hash tables: a pair is a candidate if it collides in at least one of them
 model = MinHashLSH(inputCol="vec", outputCol="hashes", numHashTables=args.tables, seed=args.seed).fit(vec)
 # Spark keeps pairs with distance strictly < threshold; the epsilon keeps pairs with J == min-sim exactly
 # (true Jaccard values are fractions with small denominators, far further apart than 1e-9)
@@ -61,6 +67,7 @@ edges = (model.approxSimilarityJoin(vec, vec, threshold, distCol="dist")
                  F.round(1 - F.col("dist"), 10).alias("jaccard"))
          .where("a < b"))   # self-join returns (x, x) and both orders of every pair
 
+# run and time the join; the job group marks its jobs, so the metrics below cover nothing else
 group = f"lsh-{tag}-s{args.seed}"
 sc.setJobGroup(group, "timed LSH join")
 t0 = time.perf_counter()   # monotonic: immune to wall-clock jumps (NTP, suspend)
@@ -70,11 +77,13 @@ sc.setJobGroup("other", "untimed")
 
 
 # --- metrics of the timed job group from the driver's REST API ---
+# helper to read one resource of the REST API as parsed JSON
 def api(path):
     with urllib.request.urlopen(f"{sc.uiWebUrl}/api/v1/applications/{sc.applicationId}{path}") as r:
         return json.load(r)
 
 
+# wait until all jobs of the timed group are reported as finished
 for _ in range(30):   # the UI store is updated asynchronously by the listener bus
     jobs = [j for j in api("/jobs") if j.get("jobGroup") == group]
     if jobs and all(j["status"] != "RUNNING" for j in jobs):
@@ -119,6 +128,7 @@ def append(df, name):
     df.to_csv(path, mode="a", header=not os.path.exists(path), index=False)
 
 
+# record the run, its stages and its tasks; the config columns tell which run a row belongs to
 append(pd.DataFrame([run]), "runs")
 config = dict(n=args.n, tables=args.tables, seed=args.seed, max_df=args.max_df, dedup=args.dedup, aqe=run["aqe"])
 append(st.assign(**config), "stages")

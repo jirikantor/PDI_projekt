@@ -1,6 +1,9 @@
 """Plots for the EDA tables in results/eda/ (produced by jobs/02_eda.py).
 
-docker compose exec spark-master python3 plots/eda.py
+Usage:
+    docker compose exec spark-master python3 plots/eda.py
+
+Author: Jiří Kantor (xkanto16)
 """
 import numpy as np
 import pandas as pd
@@ -10,7 +13,7 @@ from style import BLUE, INK2, note, plt
 D = "results/eda"
 
 
-# 1) Rank-frequency of features (Zipf-like long tail)
+# 1) rank-frequency of features (Zipf-like long tail)
 h = pd.read_csv(f"{D}/df_histogram.csv").sort_values("df", ascending=False)
 df_sorted = np.repeat(h.df.to_numpy(), h.n_features.to_numpy())
 fig, ax = plt.subplots(figsize=(6, 3.5))
@@ -21,7 +24,7 @@ singles = int(h.loc[h.df == 1, "n_features"].sum())
 note(ax, f"{len(df_sorted):,} distinct features\n{singles:,} ({singles / len(df_sorted):.0%}) occur in 1 sample only")
 fig.savefig(f"{D}/feature_rank_frequency.png")
 
-# 2) Top 20 features by share of samples
+# 2) top 20 features by share of samples
 t = pd.read_csv(f"{D}/top_features.csv").head(20).iloc[::-1]
 fig, ax = plt.subplots(figsize=(6, 5))
 ax.barh(t.feature, t.share * 100, color=BLUE, height=0.7)
@@ -31,7 +34,7 @@ ax.set(xlabel="% of samples", title="20 most frequent imports")
 ax.grid(axis="y", visible=False)
 fig.savefig(f"{D}/top_features.png")
 
-# 3) Imports per sample (log bins)
+# 3) imports per sample (log bins)
 s = pd.read_csv(f"{D}/imports_per_sample.csv")
 bins = np.unique(np.round(np.logspace(0, np.log10(s.n_imports.max() + 1), 40)))
 fig, ax = plt.subplots(figsize=(6, 3.5))
@@ -46,7 +49,7 @@ note(ax, f"{small:,} of {n:,} samples ({small / n:.0%}) have <= 3 imports\n"
          f"max {s.n_imports.max():,} imports ({s.loc[s.n_imports > 2000, 'samples'].sum()} samples > 2,000 not shown)")
 fig.savefig(f"{D}/imports_per_sample.png")
 
-# 4) Frequent-feature filter: effect on work vs. lost samples (two panels, no dual axis)
+# 4) frequent-feature filter: effect on work vs. lost samples (two panels, no dual axis)
 f = pd.read_csv(f"{D}/filter_thresholds.csv")
 x = f.threshold * 100
 fig, (a1, a2) = plt.subplots(1, 2, figsize=(8, 3.2), sharex=True)
@@ -61,7 +64,7 @@ for a in (a1, a2):
 fig.tight_layout()
 fig.savefig(f"{D}/filter_thresholds.png")
 
-# 5) Family sizes (rank plot)
+# 5) family sizes (rank plot)
 fam = pd.read_csv(f"{D}/family_sizes.csv")
 fig, ax = plt.subplots(figsize=(6, 3.5))
 ax.loglog(np.arange(1, len(fam) + 1), fam.samples, color=BLUE, lw=2)

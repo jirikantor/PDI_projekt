@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # E3b repeated with AQE partition coalescing off: the join then keeps spark.sql.shuffle.partitions (200) tasks
 # instead of the 2-5 that AQE picks from its small input. Same setup as experiments/e3_scaling.sh part b).
+#
+# Usage: bash experiments/e3_no_coalesce.sh
+#
+# Author: Jiří Kantor (xkanto16)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 rm -f results/e3/executors_no_coalesce/*.csv

@@ -4,6 +4,10 @@
 # AQE coalesces its shuffle into ~5 partitions (small input, huge join output), which hides the straggler task.
 # n = 15000: the untreated join writes ~10 GB of shuffle at 20k (n^2 growth) to the Docker disk, 15k keeps a margin.
 # Starts from empty result files; keep the machine awake and otherwise idle while it runs.
+#
+# Usage: bash experiments/e4_skew.sh
+#
+# Author: Jiří Kantor (xkanto16)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 rm -f results/e4/runs.csv results/e4/stages.csv results/e4/tasks.csv

@@ -5,11 +5,15 @@ For each of the --top largest families and each assignment in --clusters: number
 (size >= 2) the family falls into, how many of its samples are singletons, the share of the family in its
 largest cluster (per-family completeness), and who else is in that cluster (merging).
 
-docker compose exec spark-master spark-submit jobs/07_evaluate.py \
-    --clusters lsh_maxdf0.1_n400000_k5_dedup_t0.7_cc lsh_maxdf0.1_n400000_k5_dedup_t0.3_cc \
-    --export lsh_maxdf0.1_n400000_k5_dedup_t0.7_cc
+Usage:
+    docker compose exec spark-master spark-submit jobs/07_evaluate.py \
+        --clusters lsh_maxdf0.1_n400000_k5_dedup_t0.7_cc lsh_maxdf0.1_n400000_k5_dedup_t0.3_cc \
+        --export lsh_maxdf0.1_n400000_k5_dedup_t0.7_cc
+
 Output: results/families/families.csv, results/best/clusters_<export>.csv.gz (sha256, avclass, cluster
 numbered by size, 0 = largest), results/best/cluster_sizes.csv
+
+Author: Jiří Kantor (xkanto16)
 """
 import argparse
 import os
@@ -26,12 +30,15 @@ args = p.parse_args()
 
 spark = SparkSession.builder.appName("07-evaluate").getOrCreate()
 runs = pd.read_csv(f"{args.results}/e2/runs.csv")   # metrics computed by 06_cluster.py, used as a cross-check
+# rebuild the assignment names used by 06_cluster.py (<edges>_t<T>_<algo>)
 runs["name"] = (runs.edges_list + "_t" + runs.threshold.map("{:g}".format) + "_" + runs.algo
                 + runs.max_iter.map(lambda m: "" if pd.isna(m) else str(int(m))))
 
 
+# one table row per large family: how it is split into clusters and which families it is mixed with
 def families(name):
     assign = spark.read.parquet(f"/app/data/clusters/{name}.parquet")
+    # samples per (cluster, family), with the cluster size and the family size attached
     cf = assign.groupBy("cluster", "avclass").count()
     size = cf.groupBy("cluster").agg(F.sum("count").alias("size"))
     fam = cf.groupBy("avclass").agg(F.sum("count").alias("samples"))
@@ -43,13 +50,16 @@ def families(name):
     expected = runs.loc[runs.name == name, "completeness"]
     assert len(expected) and abs(expected.iloc[0] - completeness) < 1e-9, (name, completeness, expected.tolist())
 
+    # the largest families
     top = [r.avclass for r in fam.orderBy(F.desc("samples"), "avclass").limit(args.top).collect()]
     rows = []
     for f in top:
         c = cf.where(F.col("avclass") == f)
         best = c.orderBy(F.desc("count"), "cluster").first()   # the family's largest cluster (ties: smallest id)
+        # other families in the same cluster, biggest first
         other = (cf.where((F.col("cluster") == best.cluster) & (F.col("avclass") != f))
                  .orderBy(F.desc("count"), "avclass").collect())
+        # clusters the family is split into, and its samples that stayed alone
         stats = c.agg(F.sum(F.when(F.col("size") > 1, 1).otherwise(0)).alias("clusters"),
                       F.sum(F.when(F.col("size") == 1, F.col("count")).otherwise(0)).alias("singletons")).first()
         rows.append(dict(
@@ -65,6 +75,7 @@ def families(name):
     return n, rows
 
 
+# evaluate all given assignments and save them as one table
 table = []
 for name in args.clusters:
     n, rows = families(name)
@@ -82,10 +93,12 @@ if args.export:
     rank = size.withColumn("id", F.row_number().over(Window.orderBy(F.desc("size"), "cluster")) - 1)
     out = (assign.join(rank, "cluster").select("sha256", "avclass", F.col("id").alias("cluster"), "size")
            .toPandas().sort_values(["cluster", "sha256"]))
+    # every evaluated sample must be in the export exactly once
     assert len(out) == runs.loc[runs.name == args.export, "samples"].iloc[0] and out.sha256.is_unique
     os.makedirs(f"{args.results}/best", exist_ok=True)
     out.drop(columns="size").to_csv(f"{args.results}/best/clusters_{args.export}.csv.gz", index=False)
 
+    # distribution of cluster sizes: number of clusters and samples per size range
     bins = [1, 2, 10, 100, 1000, 10000, float("inf")]
     labels = ["1", "2-9", "10-99", "100-999", "1000-9999", ">=10000"]
     sizes = out.drop_duplicates("cluster")[["size"]].assign(bin=lambda d: pd.cut(d["size"], bins, right=False,

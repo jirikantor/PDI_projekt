@@ -4,6 +4,10 @@
 #  b) speed-up vs number of executors (1-core executors, 1..4) on n = 100k; 1.4 GB each so two fit in a 3 GB worker
 # Seed 1 runs last, so the full-data edge list left in data/edges/ is the seed-1 one that E2 clustered.
 # Starts from empty result files; keep the machine awake and otherwise idle while it runs.
+#
+# Usage: bash experiments/e3_scaling.sh
+#
+# Author: Jiří Kantor (xkanto16)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 rm -f results/e3/size/*.csv results/e3/executors/*.csv

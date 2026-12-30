@@ -1,7 +1,10 @@
 """E4 plots and summary tables from the raw measurements in results/e4/ (experiments/e4_skew.sh)
 and results/e4_quality/ (experiments/e4_quality.sh).
 
-docker compose exec spark-master python3 plots/e4.py
+Usage:
+    docker compose exec spark-master python3 plots/e4.py
+
+Author: Jiří Kantor (xkanto16)
 """
 import numpy as np
 import pandas as pd
@@ -18,7 +21,7 @@ NAMES = {(1.0, False, True): "no treatment", (1.0, False, False): "no treatment,
          (0.1, True, True): "merge + filter"}
 order = list(NAMES)
 
-# Heaviest stage of every run = the one with the slowest task; its task durations show the skew
+# heaviest stage of every run = the one with the slowest task; its task durations show the skew
 heavy = stages.loc[stages.groupby(["seed"] + KEY).task_max_ms.idxmax(), ["seed", "stage"] + KEY]
 ht = tasks.merge(heavy, on=["seed", "stage"] + KEY)
 skew = ht.groupby(["seed"] + KEY).duration_ms.agg(["count", "median", "max"]).reset_index()
@@ -37,7 +40,7 @@ summary.round(3).to_csv(f"{D}/summary.csv")
 pd.set_option("display.width", 250)
 print(summary.round(2).to_string())
 
-# 1) Task durations in the heaviest stage, all seeds pooled: skew = a few tasks far above the rest
+# 1) task durations in the heaviest stage, all seeds pooled: skew = a few tasks far above the rest
 fig, ax = plt.subplots(figsize=(6.4, 4.0))
 rng = np.random.default_rng(0)
 for i, key in enumerate(order):
@@ -50,7 +53,7 @@ ax.set(xscale="log", xlabel="task duration in the heaviest stage (s, log scale; 
        title="LSH join tasks: skew per treatment (n = 15k, k = 5, 3 seeds)")
 fig.savefig(f"{D}/e4_tasks.png")
 
-# 2) Cost per treatment: runtime and shuffle (two panels, log scale: the untreated run is ~100x larger)
+# 2) cost per treatment: runtime and shuffle (two panels, log scale: the untreated run is ~100x larger)
 fig, (a1, a2) = plt.subplots(1, 2, figsize=(9, 3.4), sharey=True)
 y = np.arange(len(order))
 a1.errorbar(summary.seconds_mean, y, xerr=summary.seconds_std.fillna(0), fmt="o", color=BLUE, ms=6, capsize=3)
@@ -65,7 +68,7 @@ for a, col, fmt in [(a1, "seconds_mean", "{:.0f} s"), (a2, "shuffle_mib_mean", "
 fig.tight_layout()
 fig.savefig(f"{D}/e4_cost.png")
 
-# 3) Effect on cluster quality: the same clustering with vs without the frequent-feature filter (3 LSH seeds)
+# 3) effect on cluster quality: the same clustering with vs without the frequent-feature filter (3 LSH seeds)
 Q = "results/e4_quality"
 q = pd.read_csv(f"{Q}/runs.csv")
 q["variant"] = q.edges_list.str.contains("maxdf0.1").map({False: "merge only", True: "merge + filter"})
